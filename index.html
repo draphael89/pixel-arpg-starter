@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pixel-arpg-starter</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #060509; color: #cfc3a5; font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
+  canvas#game { display: block; width: 100vw; height: 100vh; outline: none; }
+  #hud, #help { position: fixed; left: 10px; padding: 4px 8px; background: rgba(11, 10, 16, 0.72); pointer-events: none; }
+  #hud { top: 8px; }
+  #help { bottom: 8px; color: #8e95a0; }
+  #help a { color: #7fd1b9; pointer-events: auto; }
+  .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #0b0a10; color: #f29b38; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<div id="hud">loading…</div>
+<div id="help">WASD / arrows move · V cycle debug view · N new floor · P pause · find the glowing stairs · <a href="gallery.html">art gallery</a></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

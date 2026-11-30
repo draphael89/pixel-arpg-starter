@@ -1,0 +1,14 @@
+{
+  "name": "pixel-arpg-starter",
+  "private": true,
+  "type": "module",
+  "description": "Top-down pixel ARPG starter: procedural art painted in code, matched against locked reference images, lit and palette-snapped in WebGL2.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "check": "node tools/check.mjs",
+    "sheets": "node tools/sheets.mjs",
+    "capture": "node tools/capture.mjs",
+    "fixture": "node tools/make-fixture.mjs"
+  }
+}

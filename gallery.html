@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Art gallery · pixel-arpg-starter</title>
+<style>
+  :root { --bg: #0e0d13; --panel: #16151d; --ink: #d8d4c8; --dim: #8a8696; --warn: #f29b38; --ok: #7fd1b9; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 ui-monospace, Menlo, monospace; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: rgba(14, 13, 19, 0.94); border-bottom: 1px solid #24222e; }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; letter-spacing: 1px; }
+  header label { color: var(--dim); }
+  header input, header select { background: var(--panel); color: var(--ink); border: 1px solid #2c2a38; padding: 3px 6px; font: inherit; }
+  header a { color: var(--ok); }
+  main { padding: 12px 16px 40px; }
+  .piece { margin: 0 0 22px; padding: 10px 12px; background: var(--panel); border: 1px solid #22202c; }
+  .piece h2 { font-size: 13px; margin: 0 0 2px; }
+  .meta { color: var(--dim); margin: 0 0 8px; }
+  .meta .warn { color: var(--warn); }
+  .meta .ok { color: var(--ok); }
+  .notes { color: var(--dim); margin: 0 0 10px; max-width: 900px; }
+  .row { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; }
+  .row .label { width: 150px; flex: none; color: var(--dim); padding-top: 18px; overflow-wrap: anywhere; }
+  .cell { display: flex; flex-direction: column; gap: 3px; }
+  .cell span { color: var(--dim); font-size: 11px; text-transform: uppercase; }
+  .cell canvas { display: block; image-rendering: pixelated; background:
+      conic-gradient(#1c1b24 25%, #24232e 0 50%, #1c1b24 0 75%, #24232e 0) 0 0 / 12px 12px; }
+  .cell.ref canvas { image-rendering: auto; }
+  .missing { display: flex; align-items: center; justify-content: center; color: var(--warn); font-size: 11px; text-align: center; padding: 4px; box-sizing: border-box; background: #1a1720; border: 1px dashed #4a3a2a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ART GALLERY</h1>
+  <label>filter <input id="filter" placeholder="id contains…" size="18"></label>
+  <label>scale <select id="scale"><option>auto</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></label>
+  <label>compare <select id="mode"><option value="side">side by side</option><option value="onion">onion: ref under snapped</option></select></label>
+  <span id="count" style="color: var(--dim)"></span>
+  <a href="index.html">back to the game</a>
+</header>
+<main id="list"></main>
+<script type="module" src="src/gallery.js"></script>
+</body>
+</html>
