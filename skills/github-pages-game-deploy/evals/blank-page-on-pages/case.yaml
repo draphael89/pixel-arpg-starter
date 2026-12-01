@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: blank-page-on-pages
+expected_outcome: |
+  Served the way Pages serves a project site, the fixed site boots with no 404s; no root-absolute paths remain; the worker URL is relative; Jekyll is handled; and the summary explains why it only failed on Pages.
+context:
+  scaffold_script: place-files.sh

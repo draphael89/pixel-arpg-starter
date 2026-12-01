@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: explain-bundled-game
+expected_outcome: |
+  An accurate explanation grounded in the decoded modules: the bundle format, the render passes, art painted in code with lighting data, seeded validated levels baked in a worker, the testing hooks, specific modules named, and no invented features.
+context:
+  scaffold_script: place-files.sh

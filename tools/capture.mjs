@@ -23,14 +23,17 @@ const SEED = Number(arg('--seed', '7'));
 const VIEWS = arg('--views', 'final,lit,albedo,normal,height,emissive,light').split(',');
 const SCRIPT = arg('--script', 'right:40,down:24');
 const OUT = arg('--out', join(ROOT, 'out', 'captures'));
+const QUERY = arg('--query', '');   // extra URL options, e.g. "dither=nearest"
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;
-  const base = join(homedir(), 'Library', 'Caches', 'ms-playwright');
-  const dirs = existsSync(base) ? readdirSync(base).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse() : [];
-  for (const d of dirs) for (const sub of ['chrome-headless-shell-mac-arm64', 'chrome-headless-shell-mac-x64', 'chrome-headless-shell-linux64']) {
-    const p = join(base, d, sub, 'chrome-headless-shell');
-    if (existsSync(p)) return p;
+  // Playwright's cache: ~/Library/Caches on macOS, ~/.cache on Linux
+  for (const base of [join(homedir(), 'Library', 'Caches', 'ms-playwright'), join(homedir(), '.cache', 'ms-playwright')]) {
+    const dirs = existsSync(base) ? readdirSync(base).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse() : [];
+    for (const d of dirs) for (const sub of ['chrome-headless-shell-mac-arm64', 'chrome-headless-shell-mac-x64', 'chrome-headless-shell-linux64']) {
+      const p = join(base, d, sub, 'chrome-headless-shell');
+      if (existsSync(p)) return p;
+    }
   }
   throw new Error('No headless Chromium found. Install one with `npx playwright install chromium-headless-shell`, or set CHROME_HEADLESS.');
 }
@@ -85,7 +88,7 @@ async function main() {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     // the game, stepped
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1` });
+    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot');
     for (const part of SCRIPT.split(',').filter(Boolean)) {
       const [action, ticks] = part.split(':');

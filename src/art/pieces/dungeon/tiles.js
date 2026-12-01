@@ -48,7 +48,7 @@ registerArt({
     if (p.moss > 0) {
       for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
         const edge = x <= 1 || y <= 1;
-        if (fbm(s ^ 0x77, x, y, 4) < p.moss * (edge ? 0.85 : 0.45)) b.put(x, y, { c: rampAt('moss', rand01(s, x, y + 99) < 0.5 ? 1 : 2), h: 2 });
+        if (fbm(s ^ 0x77, x, y, 4) < p.moss * (edge ? 0.85 : 0.45)) b.put(x, y, { c: rampAt('moss', fbm(s ^ 0x99, x, y, 3) < 0.5 ? 1 : 2), h: 2 });
       }
     }
     return b;
@@ -77,8 +77,8 @@ registerArt({
         if (y === TILE - 1) { b.put(x, y, { c: rampAt('stone', 0), h: 0 }); continue; }               // dark foot
         if (mortar) { b.put(x, y, { c: rampAt('stone', 1), h: up - 1 }); continue; }
         const n = rand01(s, ((x + off) >> 3) + course * 7, course);
-        const grain = rand01(s ^ 0x31, x, y);
-        b.put(x, y, { c: rampAt('stone', (n < 0.3 ? 2 : 3) + (grain > 0.88 ? 1 : 0)), h: up });
+        const grain = fbm(s ^ 0x31, x, y, 3);   // flecks in small clusters, not single pixels
+        b.put(x, y, { c: rampAt('stone', (n < 0.3 ? 2 : 3) + (grain > 0.7 ? 1 : 0)), h: up });
       }
       b.deriveNormals({ strength: 0.9, edgeDrop: 0 });
     } else {
@@ -117,10 +117,10 @@ registerArt({
     b.deriveNormals({ strength: 0.6 });
     // rune ring around the rim: faint arcane glow
     for (let i = 0; i < 32; i += 3) {
-      const g = { c: rampAt('arcane', rand01(s, i, 0) < 0.5 ? 1 : 2), h: 4, e: 0.7 };
+      const g = { c: rampAt('arcane', rand01(s, i, 0) < 0.5 ? 3 : 5), h: 4, e: 0.7 };
       b.put(i + 1, 1, g); b.put(i + 1, 30, g); b.put(1, i + 1, g); b.put(30, i + 1, g);
     }
     return b;
   },
-  light: () => ({ dx: 16, dy: 16, radius: 64, color: 0x5fd0c0, intensity: 0.7, flicker: 0.05 }),
+  light: () => ({ dx: 16, dy: 16, radius: 64, color: 0x5fd0c0, intensity: 1.05, flicker: 0.05 }),
 });

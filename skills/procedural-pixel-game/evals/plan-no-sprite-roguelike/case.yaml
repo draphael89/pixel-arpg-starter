@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: plan-no-sprite-roguelike
+expected_outcome: |
+  A concrete plan that draws characters procedurally (one definition for every facing) with a reason, uses image models only for references compared against code-painted art, requires determinism from the start, builds art-judging tools early, gives each step a checkable done-when, and keeps shared code DOM-free.

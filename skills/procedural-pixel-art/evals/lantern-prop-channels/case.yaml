@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: lantern-prop-channels
+expected_outcome: |
+  lantern.js paints the lantern into per-pixel buffers that carry colour plus height, glow and surface-normal data, has lit and unlit variants, takes all randomness from a seed, and preview PNGs show the result, including a lit or palette render and the normal data.

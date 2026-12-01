@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: fix-small-palette-speckle
+expected_outcome: |
+  Lit stone no longer mixes specks from unrelated colour ramps into its dither (cut at least in half), it still dithers through its light gradients, exact palette colours still snap to themselves, the fix reaches the GPU path, and the cause is explained.
+context:
+  scaffold_script: place-files.sh

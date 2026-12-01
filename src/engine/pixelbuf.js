@@ -15,6 +15,14 @@
  *   across the shape's bounding box. Returning null leaves the pixel untouched.
  */
 
+/**
+ * Height to add across a round part (a column, a pot, a barrel) so derived normals wrap
+ * from facing left to facing right instead of all facing the viewer. `u` runs 0..1 across
+ * the part (the paint callback's u); `amp` is the bulge in pixels, about half the part's
+ * width. Without it, "height = distance above the base" alone makes a cylinder read as a slab.
+ */
+export const bulge = (u, amp) => amp * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2));
+
 const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v | 0);
 const encN = (v) => clamp255(Math.round(128 + v * 127));
 

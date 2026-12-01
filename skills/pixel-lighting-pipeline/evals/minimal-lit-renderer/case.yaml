@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: minimal-lit-renderer
+expected_outcome: |
+  A working no-build WebGL2 renderer and demo page: per-pixel buffers lit by point lights using the normals and a light height, emissive glow, every pixel snapped to the 16-colour palette with ordered dithering that stays fixed to the world, whole-number nearest-neighbour upscaling, and debug views for at least albedo, normals and light. The demo renders a non-black frame.

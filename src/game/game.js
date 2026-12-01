@@ -16,7 +16,7 @@ const FADE_TICKS = 18;
 const AMBIENT = [0.3, 0.3, 0.42];
 
 /**
- * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, worker?: boolean, scale?: number,
+ * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, worker?: boolean, scale?: number, lightGain?: number, lightRadius?: number, lanternGain?: number, ambient?: number[],
  *   onStatus?: (s: { depth: number, seed: number, floorSeed: number, state: string }) => void }} o
  */
 export function createGame(o) {
@@ -24,6 +24,8 @@ export function createGame(o) {
   const input = createInput();
   const player = createPlayer();
   const runSeed = o.seed >>> 0;
+  const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1, lanternGain = o.lanternGain ?? 1;
+  const ambient = o.ambient ?? AMBIENT;
 
   let view = VIEWS.includes(o.view ?? '') ? o.view : 'final';
   let state = 'loading', depth = 0, fade = 1, fadeDir = 0, ticks = 0;
@@ -41,7 +43,16 @@ export function createGame(o) {
         const w = waiting.get(e.data.id); waiting.delete(e.data.id);
         if (w) e.data.ok ? w.resolve(bakedFromTransfer(e.data.baked)) : w.reject(new Error(e.data.error));
       };
-      worker.onerror = (e) => { console.warn('[game] bake worker failed; baking on the main thread', e.message); worker = null; };
+      // If the worker cannot load or crashes, finish every pending request on the main
+      // thread instead of leaving the game stuck on "loading" forever.
+      worker.onerror = (e) => {
+        console.warn('[game] bake worker failed; baking on the main thread', e.message);
+        worker = null;
+        for (const [id, w] of waiting) {
+          waiting.delete(id);
+          try { w.resolve(bakeFloor(buildFloor(w.seed))); } catch (err) { w.reject(err); }
+        }
+      };
     } catch (e) { worker = null; }
   }
   const floorSeed = (d) => hashInts(runSeed, d);
@@ -49,7 +60,7 @@ export function createGame(o) {
   function requestFloor(seed, sync) {
     if (sync || !worker) return Promise.resolve(bakeFloor(buildFloor(seed)));
     const id = nextId++;
-    return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); worker.postMessage({ id, seed }); });
+    return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject, seed }); worker.postMessage({ id, seed }); });
   }
 
   function commit(baked) {
@@ -132,12 +143,12 @@ export function createGame(o) {
     const cx = cam.x + VIEW_W / 2, cy = cam.y + VIEW_H / 2;
     const lights = world.lights
       .filter((l) => Math.abs(l.x - cx) < VIEW_W / 2 + l.radius && Math.abs(l.y - cy) < VIEW_H / 2 + l.radius)
-      .map((l, i) => ({ ...l, intensity: l.intensity * (1 + l.flicker * flick(time, l.x * 0.13 + l.y * 0.07 + i)) }));
+      .map((l) => ({ ...l, radius: l.radius * radiusGain, intensity: l.intensity * lightGain * (1 + l.flicker * flick(time, l.x * 0.13 + l.y * 0.07)) }));
     const lantern = player.light(alpha);
-    if (lantern) lights.unshift({ ...lantern, intensity: lantern.intensity * (1 + lantern.flicker * flick(time, 0.5)) });
+    if (lantern) lights.unshift({ ...lantern, intensity: lantern.intensity * lightGain * lanternGain * (1 + lantern.flicker * flick(time, 0.5)) });
     lights.sort((a, b) => dist2(a, cx, cy) - dist2(b, cx, cy));
 
-    renderer.render({ cam, sprites, lights, ambient: AMBIENT, view, fade });
+    renderer.render({ cam, sprites, lights, ambient, view, fade });
   }
 
   const loop = createLoop({ update, render });
@@ -152,7 +163,7 @@ export function createGame(o) {
     get state() { return state; },
     get view() { return view; },
     views: VIEWS,
-    loop, renderer, player, input,
+    loop, renderer, player,
     get world() { return world; },
 
     async boot() {
@@ -161,7 +172,7 @@ export function createGame(o) {
       fade = o.paused ? 0 : 1;
       if (o.paused) loop.pause(true);
       loop.start();
-      render(0);
+      render(1);
     },
 
     info() {
@@ -180,7 +191,7 @@ export function createGame(o) {
     capture(v) {
       const prev = view;
       if (v) view = v;
-      render(0);
+      render(1);   // the current tick, not an interpolation toward it
       view = prev;
       const f = renderer.readFrame();
       const c = document.createElement('canvas');

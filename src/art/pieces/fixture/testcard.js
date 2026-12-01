@@ -20,7 +20,7 @@ registerArt({
   bake() {
     const b = new PixelBuf(FIXTURE.w, FIXTURE.h);
     b.rect(2, 10, 8, 6, { c: rampAt('stone', 3), h: 4 });
-    b.ellipse(6, 6, 5, 5, (x, y, u, v) => ({ c: rampAt('arcane', v < 0.4 ? 2 : 1), h: 10 }));
+    b.ellipse(6, 6, 5, 5, (x, y, u, v) => ({ c: rampAt('arcane', v < 0.4 ? 5 : 3), h: 10 }));
     b.rect(5, 3, 2, 2, { c: rampAt('bone', 2), h: 12, e: 0.6 });
     b.deriveNormals({ strength: 0.6 });
     b.outline(rampAt('void', 0));

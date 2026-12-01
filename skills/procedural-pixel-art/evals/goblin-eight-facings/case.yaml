@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: goblin-eight-facings
+expected_outcome: |
+  One goblin definition renders 8 facings and 4 walk frames (facings computed from a direction, not 8 hand-drawn variants), the spear stays in the same hand across facings, pixels carry height and normal data for lighting, and a contact sheet PNG shows all 32 poses.

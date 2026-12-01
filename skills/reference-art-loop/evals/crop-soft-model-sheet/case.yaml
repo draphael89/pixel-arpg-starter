@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: crop-soft-model-sheet
+expected_outcome: |
+  Seven crop rectangles in order, each tightly boxing its item without the soft shadow or a neighbour, plus a same-size comparison image of the lit brazier crop beside brazier.png scaled up crisply.
+context:
+  scaffold_script: place-files.sh

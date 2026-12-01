@@ -45,7 +45,7 @@ export function createPlayer() {
       const sp = Math.hypot(p.vx, p.vy);
       p.moving = sp > 12;
       if (p.moving) {
-        // 0 = south, clockwise through east (2), north (4), west (6)
+        // 0 = south, then counter-clockwise on screen: east (2), north (4), west (6)
         const a = Math.atan2(p.vx, p.vy);
         p.facing = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
         p.walked += sp * dt;

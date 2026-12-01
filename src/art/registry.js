@@ -9,7 +9,7 @@ import { PixelBuf } from '../engine/pixelbuf.js';
 /**
  * @typedef {Object} ArtDef
  * @property {string} id               'family.name', e.g. 'dungeon.brazier'
- * @property {string} [kind]           'tile' | 'prop' | 'actor' | 'fixture'
+ * @property {string} [kind]           'tile' | 'prop' | 'actor' | 'decal' | 'fixture'
  * @property {{ w: number, h: number }} size   nominal size, for gallery layout
  * @property {{ x: number, y: number }} [anchor]  base point (feet) for placement and y-sorting
  * @property {Record<string, any>} [params]       defaults merged under every bake
@@ -17,7 +17,7 @@ import { PixelBuf } from '../engine/pixelbuf.js';
  * @property {string} [ref]            path to the locked reference image, from the repo root
  * @property {[number, number, number, number]} [refRect]  crop of that image: x, y, w, h
  * @property {string} [notes]          what to match in the reference (read by people and agents)
- * @property {(params: Record<string, any>) => ({ dx: number, dy: number, radius: number, color: number, intensity: number, flicker?: number } | null)} [light]
+ * @property {(params: Record<string, any>) => ({ dx: number, dy: number, z?: number, radius: number, color: number, intensity: number, flicker?: number } | null)} [light]
  * @property {(params: Record<string, any>, rng: ReturnType<typeof createRng>) => PixelBuf} bake
  */
 

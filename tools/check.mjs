@@ -6,12 +6,15 @@
 //   determinism  the same floor seed gives byte-identical layers, sprites and lights
 //   floors       N seeds all build valid floors (connected, stairs reachable)
 //   walk         a random walk never puts the player's feet inside a solid tile
+//   walk-frames  every facing of every actor has a distinct pose per walk frame
+//   skills       the copies bundled in skills/ match the starter (tools/sync-skills.mjs)
 
 import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { artIds, getArt, bakeArt } from '../src/art/index.js';
-import { PALETTE, snap } from '../src/engine/palette.js';
+import { PALETTE, snap, buildLut, lutStats } from '../src/engine/palette.js';
 import { createRng, hashInts } from '../src/engine/rng.js';
 import { generateFloor, validateFloor } from '../src/world/floorgen.js';
 import { buildFloor, bakeFloor } from '../src/world/bake.js';
@@ -56,7 +59,10 @@ function fnv(...arrays) {
   for (const c of PALETTE) for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
     if (snap((c >> 16) & 255, (c >> 8) & 255, c & 255, x, y) !== c) { bad.push(c.toString(16).padStart(6, '0')); y = x = 4; }
   }
-  result('palette', !bad.length, bad.length ? `colours that do not survive the snap: ${bad.join(', ')}` : `${PALETTE.length} colours stable`);
+  const st = lutStats(buildLut());
+  // a table that barely dithers would posterise every gradient; one that never dithers is a bug
+  const ok = !bad.length && st.ditherPct > 10;
+  result('palette', ok, bad.length ? `colours that do not survive the snap: ${bad.join(', ')}` : `${PALETTE.length} colours stable; ${st.ditherPct}% of table cells dither (${st.crossRampPct}% of those across ramps)`);
 }
 
 // determinism
@@ -99,6 +105,24 @@ function fnv(...arrays) {
     if (!Number.isFinite(p.x) || solidAt(Math.floor(p.x / TILE), Math.floor((p.y - 1) / TILE))) inside++;
   }
   result('walk', inside === 0 && moved > 200, `3600 ticks, walked ${Math.round(moved)} px, ${inside} tick(s) with feet inside a solid tile`);
+}
+
+// walk frames: every actor facing must show a different pose in each walk frame
+{
+  const dup = [];
+  for (const id of artIds().filter((i) => getArt(i).kind === 'actor')) {
+    for (let facing = 0; facing < 8; facing++) {
+      const hs = [0, 1, 2, 3].map((frame) => fnv(bakeArt(id, { facing, frame, moving: true }, 1).color));
+      if (new Set(hs).size !== hs.length) dup.push(`${id} facing ${facing}`);
+    }
+  }
+  result('walk-frames', !dup.length, dup.length ? `repeated walk frames: ${dup.join(', ')}` : 'all actors: 4 distinct walk frames in all 8 facings');
+}
+
+// skills: bundled copies of starter modules must match (or the skills teach stale code)
+{
+  const r = spawnSync(process.execPath, [join(ROOT, 'tools', 'sync-skills.mjs'), '--check'], { encoding: 'utf8' });
+  result('skills', r.status === 0, (r.stdout || r.stderr).trim().split('\n')[0]);
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }

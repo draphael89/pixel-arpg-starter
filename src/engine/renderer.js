@@ -48,8 +48,15 @@ uniform vec3 u_ambient, u_void;
 uniform vec4 u_lpos[${MAX_LIGHTS}];   // screen x, y, height, radius
 uniform vec3 u_lcol[${MAX_LIGHTS}];   // colour * intensity
 uniform float u_emissive, u_shoulder, u_store, u_wrap;
+uniform int u_tone, u_falloff;
 out vec4 o;
-vec3 shoulder(vec3 L) { return mix(L, 1.0 + u_shoulder * (1.0 - exp(-(L - 1.0) * 1.5)), step(1.0, L)); }
+vec3 shoulder(vec3 L) {
+  if (u_tone == 1) {   // 'hue': roll off the brightest channel and scale the rest with it, so warm light stays warm
+    float m = max(max(L.r, L.g), L.b);
+    return m <= 1.0 ? L : L * ((1.0 + u_shoulder * (1.0 - exp(-(m - 1.0) * 1.5))) / m);
+  }
+  return mix(L, 1.0 + u_shoulder * (1.0 - exp(-(L - 1.0) * 1.5)), step(1.0, L));   // 'channel'
+}
 void main() {
   ivec2 q = ivec2(gl_FragCoord.xy);
   vec4 c = texelFetch(u_color, q, 0), d = texelFetch(u_data, q, 0);
@@ -65,7 +72,8 @@ void main() {
     vec3 dv = vec3(lp.xy - p, lp.z - h);
     float r2 = lp.w * lp.w, d2 = dot(dv.xy, dv.xy);
     if (d2 >= r2) continue;
-    float att = 1.0 - d2 / r2;
+    // 'even': (1 - d²/r²)², a nearly even disc with a soft rim; 'focused': (1 - d/r)², bright at the source
+    float att = u_falloff == 1 ? 1.0 - sqrt(d2 / r2) : 1.0 - d2 / r2;
     // wrap lighting: surfaces turned slightly away still catch some light (softer, more readable)
     float ndl = max((dot(N, normalize(dv)) + u_wrap) / (1.0 + u_wrap), 0.0);
     L += u_lcol[i] * att * att * ndl;
@@ -280,6 +288,8 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform3fv(P.light.u.u_void, voidColor);
       gl.uniform1f(P.light.u.u_emissive, LIGHTING.EMISSIVE);
       gl.uniform1f(P.light.u.u_shoulder, LIGHTING.SHOULDER);
+      gl.uniform1i(P.light.u.u_tone, LIGHTING.TONE === 'hue' ? 1 : 0);
+      gl.uniform1i(P.light.u.u_falloff, LIGHTING.FALLOFF === 'focused' ? 1 : 0);
       gl.uniform1f(P.light.u.u_store, store);
       gl.uniform1f(P.light.u.u_wrap, LIGHTING.WRAP);
       setRect(P.light, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);

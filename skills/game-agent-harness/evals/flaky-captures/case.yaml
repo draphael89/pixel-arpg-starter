@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: flaky-captures
+expected_outcome: |
+  Repeated captures with the same seed are byte-identical, different seeds still differ, normal play still runs in real time with its effects intact, and the sources of nondeterminism are named.
+context:
+  scaffold_script: place-files.sh

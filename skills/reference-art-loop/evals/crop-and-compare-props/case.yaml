@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: crop-and-compare-props
+expected_outcome: |
+  Seven crop rectangles in left-to-right order that each tightly box one item, and a comparison image showing the lit brazier crop beside brazier.png scaled up crisply to the same display size.
+context:
+  scaffold_script: place-files.sh

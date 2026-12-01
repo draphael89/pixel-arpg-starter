@@ -1,0 +1,2 @@
+body { margin: 0; background: #0b0a10; color: #cfc3a5; font: 12px monospace; display: grid; place-items: center; height: 100vh; }
+canvas { width: 960px; height: 540px; image-rendering: pixelated; background: #16141f; }

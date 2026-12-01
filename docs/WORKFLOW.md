@@ -39,6 +39,9 @@ new version gets a new name. `refs/fixtures/` holds only the pipeline test card.
 
 ## 4. Point the piece at its crop
 
+Find the crops with `node tools/find-crops.mjs refs/locked/<sheet>.png`. It prints tight boxes
+in reading order and writes an annotated copy; check the numbered boxes before trusting them.
+
 In the piece's `registerArt({...})`:
 - `ref`: the sheet's path from the repo root.
 - `refRect`: `[x, y, w, h]`, the crop that shows this piece.
@@ -66,6 +69,10 @@ node tools/sheets.mjs --only dungeon.brazier
 Then open `out/sheets/dungeon.brazier.png`. **REF** and **SNAPPED** sit side by side at the
 same size; the other columns show what the lighting sees.
 
+For a single piece with numbers, `node tools/side-by-side.mjs --ref <sheet> --rect x,y,w,h
+--piece <render.png> --diff` adds a difference panel, silhouette IoU and colour difference.
+Watch them trend between iterations rather than chasing zero.
+
 The gallery page (`gallery.html`) shows the same comparison live. Its onion mode lays the
 snapped piece over the reference crop.
 
@@ -87,3 +94,21 @@ node tools/check.mjs
 
 Change one piece at a time and repeat from step 6 until it matches. Then write in `notes`
 what still differs on purpose.
+
+## Tuning the whole frame
+
+Lighting and dither settings change every piece at once, so judge them on whole frames:
+
+1. Put the candidate behind a URL option (`?deadzone=`, `?tone=`, `?falloff=` and
+   `?lightgain=` already exist), so the current setting stays the default.
+2. Capture the same seeds both ways:
+   `node tools/capture.mjs --seed 7 --views final --query "deadzone=0.35" --out out/try`.
+3. Run `node tools/frame-stats.mjs` on both to see what changed: isolated pixels, dithered
+   checker, warm share and the light pool. These describe the change; they don't decide it.
+4. Decide with a blind A/B: give a fresh agent (or a vision model) the two versions as
+   unlabelled A and B, labels assigned at random, and ask which makes the better screenshot
+   and why. Change one setting per comparison.
+
+The starter's defaults were chosen this way: dither, tone and falloff in
+`src/engine/palette.js`, light strength in the art's light definitions (the brazier's
+`light`). The comment beside each setting records the verdict and its confidence.

@@ -27,17 +27,36 @@ Then open http://127.0.0.1:5173/ for the game and http://127.0.0.1:5173/gallery.
 Controls: WASD or arrows to move. V cycles the debug views, N builds a new floor, P pauses.
 Walk onto the glowing stairs to go down a floor.
 
-URL options: `?seed=7` fixes the run, `?view=normal` starts in a debug view, `?paused=1`
-starts paused (step it from the console), `?worker=0` bakes floors on the main thread,
-`?scale=3` forces the upscale.
+URL options:
+- `?seed=7` fixes the run;
+- `?view=normal` starts in a debug view;
+- `?paused=1` starts paused (step it from the console);
+- `?worker=0` bakes floors on the main thread;
+- `?scale=3` forces the upscale;
+- `?dither=ramp` and `?crossperp=0.04` try the other dither-partner rule (see `DITHER_PARTNER`
+  in `src/engine/palette.js`).
+
+Tuning options, for side-by-side comparisons (the defaults won blind comparisons; see the
+comments on `LIGHTING` and `DITHER_PARTNER` in `src/engine/palette.js`):
+- `?deadzone=0.45` sets how much of the frame dithers (0.12 dithers most surfaces; 0.49 almost none);
+- `?tone=hue|channel` sets how bright coloured light rolls off;
+- `?falloff=even|focused` sets the point-light falloff;
+- `?lightgain=1` multiplies every point light;
+- `?lightradius=1` multiplies the radius of the level's lights, `?lantern=1` the player's
+  lantern, and `?ambient=0.3,0.3,0.42` sets the ambient light.
 
 ## Tools
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Every piece bakes, the palette survives its own snap, same seed gives identical bytes, 300 floors validate, a random walk never enters a wall. |
+| `node tools/check.mjs` | Every piece bakes the same twice, the palette survives its own snap, the same seed gives identical bytes, 300 floors validate, a random walk never enters a wall, every walk frame differs, and the skill copies are in sync. |
 | `node tools/sheets.mjs [--only id]` | Contact sheets in `out/sheets/`: reference crop beside the snapped, lit and per-channel renders of every piece and variant. No browser. |
 | `node tools/capture.mjs [--seed 7] [--gallery]` | Real WebGL frames in `out/captures/` from headless Chromium: the final frame and every debug view, plus a page screenshot. |
+| `node tools/find-crops.mjs sheet.png` | Finds every item on a flat-background reference sheet and prints tight `refRect`s, plus an annotated copy. |
+| `node tools/side-by-side.mjs --ref … --rect … --piece … --diff` | A reference crop beside your render, with a difference panel, silhouette IoU and colour difference. |
+| `node tools/frame-stats.mjs frame.png` | Numbers to track while tuning a captured frame: colours, isolated pixels, dithered checker, warm share, and the light pool around the largest flame in view. Decide look changes blind; these show what a change did. |
+| `node tools/live-check.mjs <url>` | Boots the deployed game in real time and reports HTTP errors, console errors and `info()`, plus a captured frame. |
+| `node tools/sync-skills.mjs [--check]` | Copies the starter's modules into `skills/` (the starter is the single source); `--check` reports drift. |
 | `node tools/make-fixture.mjs` | Regenerates the pipeline fixture in `refs/fixtures/`. |
 
 `capture.mjs` uses Playwright's `chrome-headless-shell` from `~/Library/Caches/ms-playwright`
@@ -69,10 +88,61 @@ src/world/     floor generator + validation, bake, bake worker
 src/game/      player movement and the game itself
 refs/locked/   approved reference images (empty until you add them; see its README)
 refs/fixtures/ the pipeline test card, not game art
-tools/         serve, check, sheets, capture, PNG codec
+tools/         serve, check, sheets, capture, find-crops, side-by-side, frame-stats, live-check, sync-skills, PNG codec
+skills/        eight agent skills built from this starter (see below)
 ```
 
-## Not built yet
+## Skills for agents
 
-Combat, enemies, loot, inventory, audio, saves, and radiance-cascade bounce lighting. The
-renderer leaves room for cascades between the G-buffer and light passes.
+`skills/` holds eight agent skills that teach this approach, with tested assets and test
+cases:
+
+| Skill | Covers |
+|---|---|
+| `procedural-pixel-game` | the entry point |
+| `web-game-teardown` | studying another game |
+| `procedural-pixel-art` | painting art in code |
+| `reference-art-loop` | references, crops, comparison |
+| `pixel-lighting-pipeline` | the renderer |
+| `seeded-dungeon-floors` | levels |
+| `game-agent-harness` | determinism, captures, checks |
+| `github-pages-game-deploy` | shipping |
+
+How they were tested:
+- **The cases:** 16 eval cases, each run by fresh agents with and without the skills, and
+  graded by scripts or by blind graders.
+- **Correctness:** in the last full round (round 3) the runs with skills passed every
+  assertion; the runs without passed 85%.
+- **Look,** in blind side-by-sides against art made without the skills:
+  - the skills win on the lantern prop and the renderer;
+  - they still lose on the goblin and the lit room, after a targeted fourth round. Two judges
+    from different model families agreed on those.
+- **Not tested:** whether each skill triggers on the right requests.
+
+Link them into `~/.claude/skills/` to use them everywhere:
+
+```bash
+for d in skills/*/; do ln -sfn "$PWD/$d" ~/.claude/skills/$(basename "$d"); done
+```
+
+## Not built yet, and known limits
+
+Not built: combat, enemies, loot, inventory, audio, saves, and radiance-cascade bounce
+lighting. The renderer leaves room for cascades between the G-buffer and light passes.
+
+Known limits:
+- **No locked references yet.** Only the test fixture has its reference image. The game's 8
+  pieces either name sheets in `refs/locked/` that don't exist yet or name none
+  (`tools/check.mjs` counts them), so the art follows the prompts in
+  `docs/REFERENCE_PROMPTS.md` rather than matching locked sheets.
+- **The look was tuned by blind A/B between versions of this game,** not against an outside
+  target. Several of those calls were low confidence; `src/engine/palette.js` records each
+  one beside its setting.
+- **A faint brown ring can show in the dark** where a light's last warm tint steps from dark
+  stone to dark earth.
+- **Lights have no occlusion:** a light reaches everything within its radius, walls included.
+- **No recovery from a lost WebGL context.**
+- **Art built with the skills still loses two blind look comparisons** (a goblin, a lit
+  room) to plainer art built without them. The goblin lost on identity: a dull colour and
+  small ears. The room lost because its fire didn't make a strong pool of light. The skills
+  carry those lessons, but no later round has tested them.

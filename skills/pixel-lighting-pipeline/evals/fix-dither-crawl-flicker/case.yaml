@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: fix-dither-crawl-flicker
+expected_outcome: |
+  The dither threshold is indexed by world pixel position (screen position plus camera), so the pattern stays fixed to the world; and exact palette colours map to themselves at every dither position (for example a dead zone on small dither weights), with both causes explained.
+context:
+  scaffold_script: place-files.sh

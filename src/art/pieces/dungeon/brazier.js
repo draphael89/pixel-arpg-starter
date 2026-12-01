@@ -1,7 +1,7 @@
 import { registerArt } from '../../registry.js';
-import { PixelBuf } from '../../../engine/pixelbuf.js';
+import { PixelBuf, bulge } from '../../../engine/pixelbuf.js';
 import { rampAt, ramp } from '../../../engine/palette.js';
-import { rand01 } from '../../../engine/rng.js';
+import { rand01, fbm } from '../../../engine/rng.js';
 
 // A stone fire bowl on a short pedestal. Height rises toward the top of the object
 // (h = distance above its base), so derived normals face the viewer on the upright
@@ -19,24 +19,26 @@ registerArt({
   ref: 'refs/locked/dungeon_props.png',
   refRect: [0, 0, 128, 192],
   notes: 'Placeholder until the dungeon props sheet is locked. Match: bowl silhouette, pedestal proportions, flame shape and how far the glow spills onto the rim.',
-  light: (p) => (p.lit ? { dx: 0, dy: -14, z: 34, radius: 136, color: 0xffa44a, intensity: 1.9, flicker: 0.16 } : null),
+  // intensity 1.9 -> 2.85 (x1.5) after a blind side-by-side preferred the stronger light (low confidence)
+  light: (p) => (p.lit ? { dx: 0, dy: -14, z: 34, radius: 136, color: 0xffa44a, intensity: 2.85, flicker: 0.16 } : null),
   bake(p, rng) {
     const b = new PixelBuf(W, H);
     const s = rng.next();
+    // tone steps in small clusters, not single-pixel flecks
     const stone = (x, y, base) => {
-      const n = rand01(s, x, y);
-      return rampAt('stone', base + (n < 0.18 ? -1 : n > 0.9 ? 1 : 0));
+      const n = fbm(s, x, y, 2);
+      return rampAt('stone', base + (n < 0.32 ? -1 : n > 0.72 ? 1 : 0));
     };
     const up = (y) => (BASE - y) * 1.0;
 
     // pedestal foot: a squat trapezoid
-    b.poly([[3, 19.5], [13, 19.5], [14, 24], [2, 24]], (x, y) => ({ c: stone(x, y, y > 21 ? 2 : 3), h: up(y) }));
+    b.poly([[3, 19.5], [13, 19.5], [14, 24], [2, 24]], (x, y, u) => ({ c: stone(x, y, y > 21 ? 2 : 3), h: up(y) + bulge(u, 2) }));
     // column
-    b.rect(6, 13, 4, 7, (x, y) => ({ c: stone(x, y, x === 6 ? 2 : x === 9 ? 2 : 3), h: up(y) }));
+    b.rect(6, 13, 4, 7, (x, y, u) => ({ c: stone(x, y, 3), h: up(y) + bulge(u, 1.8) }));
     // collar under the bowl
-    b.rect(5, 13, 6, 1, (x, y) => ({ c: stone(x, y, 2), h: up(y) }));
+    b.rect(5, 13, 6, 1, (x, y, u) => ({ c: stone(x, y, 2), h: up(y) + bulge(u, 2) }));
     // bowl body: wide at the rim, narrowing to the collar
-    b.poly([[1.5, 9.5], [14.5, 9.5], [11.5, 13.5], [4.5, 13.5]], (x, y) => ({ c: stone(x, y, y === 13 ? 2 : 3), h: up(y) }));
+    b.poly([[1.5, 9.5], [14.5, 9.5], [11.5, 13.5], [4.5, 13.5]], (x, y, u) => ({ c: stone(x, y, y === 13 ? 2 : 3), h: up(y) + bulge(u, 3) }));
     // rim: a flat ellipse (constant height, so it faces up)
     b.ellipse(8, 9.5, 7, 2.2, (x, y) => ({ c: stone(x, y, 4), h: up(9) }));
     // coals inside the rim

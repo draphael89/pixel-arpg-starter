@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: build-lit-room-from-skills
+expected_outcome: |
+  A no-build WebGL2 page that boots headless, moves the player under scripted input and stops at walls, gives byte-identical captures for identical steps, renders a lit palette-snapped room, and uses no image files.

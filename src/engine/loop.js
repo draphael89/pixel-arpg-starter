@@ -24,11 +24,13 @@ export function createLoop(o) {
     },
     stop() { loop.running = false; cancelAnimationFrame(handle); },
     pause(on = true) { loop.paused = on; acc = 0; },
-    /** advance n ticks right now and draw once */
+    /** pause, then advance n ticks right now and draw once, showing the state after the last tick */
     step(n = 1) {
+      // a running real-time loop would add ticks between two step() calls
+      if (!loop.paused) loop.pause(true);
       for (let i = 0; i < n; i++) { o.update(STEP); loop.tick++; }
       acc = 0;
-      o.render(0);
+      o.render(1);
     },
   };
 
@@ -43,7 +45,8 @@ export function createLoop(o) {
       while (acc >= stepMs && n < maxSteps) { o.update(STEP); loop.tick++; acc -= stepMs; n++; }
       if (acc >= stepMs) { loop.droppedMs += acc - (acc % stepMs); acc %= stepMs; }
     }
-    o.render(loop.paused ? 0 : acc / stepMs);
+    // alpha blends the previous tick into the current one; paused, show the current state as is
+    o.render(loop.paused ? 1 : acc / stepMs);
   }
 
   return loop;

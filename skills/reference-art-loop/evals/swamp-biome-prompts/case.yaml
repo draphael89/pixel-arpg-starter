@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: swamp-biome-prompts
+expected_outcome: |
+  A markdown file with one self-contained prompt per sheet (tiles, props, frog-knight turnaround, mood shot) that each restate the style, ask for usable reference sheets (flat plain background, separated items, consistent scale, even lighting for element sheets, no text), give the palette, and a turnaround with multiple consistent views; plus a negative prompt.
