@@ -26,6 +26,9 @@ architecture and docs/WORKFLOW.md for the art loop.
   `out/sheets/<id>.png`: REF beside SNAPPED.
 - After changing lighting, the renderer or the bake, run `node tools/capture.mjs --seed 7`
   and look at `out/captures/`.
+- To prove a change works in the running game or gallery (input, floors, pause, views,
+  gallery controls), follow `.claude/skills/verify-pixel-arpg/SKILL.md`. It drives the page
+  with real key presses and keeps evidence in `out/verify/<run>/`.
 - Before calling anything done, run `node tools/check.mjs`. It must pass.
 
 `tools/capture.mjs` drives Playwright's `chrome-headless-shell` and always kills it. Never
