@@ -36,11 +36,16 @@ export class PixelBuf {
     for (let i = 0; i < this.w * this.h; i++) { this.data[i * 4 + 2] = 128; this.data[i * 4 + 3] = 128; }
     /** 1 where a painter set the normal explicitly; deriveNormals leaves those alone */
     this.nlock = new Uint8Array(this.w * this.h);
+    /**
+     * Exact painted heights. The data channel stores height as a whole byte; normals are
+     * derived from these instead, so half-pixel steps and bulge() curves keep their shape.
+     */
+    this.hf = new Float32Array(this.w * this.h);
   }
 
   inside(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
   covered(x, y) { return this.inside(x, y) && this.color[(y * this.w + x) * 4 + 3] > 0; }
-  heightAt(x, y) { return this.inside(x, y) ? this.data[(y * this.w + x) * 4] : 0; }
+  heightAt(x, y) { return this.inside(x, y) ? this.hf[y * this.w + x] : 0; }
 
   /** Write one pixel from a spec. */
   put(x, y, /** @type {Spec} */ s) {
@@ -51,7 +56,8 @@ export class PixelBuf {
     this.color[o + 1] = (s.c >> 8) & 255;
     this.color[o + 2] = s.c & 255;
     this.color[o + 3] = 255;
-    this.data[o] = clamp255(s.h ?? 0);
+    this.hf[i] = Math.max(0, Math.min(255, s.h ?? 0));
+    this.data[o] = clamp255(Math.round(this.hf[i]));
     this.data[o + 1] = clamp255(Math.round((s.e ?? 0) * 255));
     if (s.n) { this.data[o + 2] = encN(s.n[0]); this.data[o + 3] = encN(s.n[1]); this.nlock[i] = 1; }
     else { this.data[o + 2] = 128; this.data[o + 3] = 128; this.nlock[i] = 0; }
@@ -60,7 +66,7 @@ export class PixelBuf {
   clear(x, y) {
     if (!this.inside(x, y)) return;
     const i = y * this.w + x, o = i * 4;
-    this.color[o + 3] = 0; this.data[o] = 0; this.data[o + 1] = 0; this.data[o + 2] = 128; this.data[o + 3] = 128; this.nlock[i] = 0;
+    this.color[o + 3] = 0; this.data[o] = 0; this.data[o + 1] = 0; this.data[o + 2] = 128; this.data[o + 3] = 128; this.nlock[i] = 0; this.hf[i] = 0;
   }
 
   /** @param {Paint} paint */
@@ -113,8 +119,10 @@ export class PixelBuf {
       }
       xs.sort((a, b) => a - b);
       for (let k = 0; k + 1 < xs.length; k += 2) {
-        for (let x = Math.ceil(xs[k] - 0.5); x <= Math.floor(xs[k + 1] - 0.5); x++) {
-          this._apply(x, y, paint, maxX > minX ? (x - minX) / (maxX - minX) : 0.5, maxY > minY ? (y - minY) / (maxY - minY) : 0.5);
+        // u runs across this row's span (so bulge() stays centred on tapered parts); v down the shape
+        const a = Math.ceil(xs[k] - 0.5), b = Math.floor(xs[k + 1] - 0.5);
+        for (let x = a; x <= b; x++) {
+          this._apply(x, y, paint, b > a ? (x - a) / (b - a) : 0.5, maxY > minY ? (y - minY) / (maxY - minY) : 0.5);
         }
       }
     }
@@ -128,13 +136,13 @@ export class PixelBuf {
   deriveNormals(o = {}) {
     const k = o.strength ?? 0.35, drop = o.edgeDrop ?? 3;
     const [rx, ry, rw, rh] = o.region ?? [0, 0, this.w, this.h];
-    const H = (x, y, own) => (this.covered(x, y) ? this.data[(y * this.w + x) * 4] : own - drop);
+    const H = (x, y, own) => (this.covered(x, y) ? this.hf[y * this.w + x] : own - drop);
     const out = [];
     for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) {
       if (!this.covered(x, y)) continue;
       const i = y * this.w + x;
       if (this.nlock[i]) continue;
-      const h = this.data[i * 4];
+      const h = this.hf[i];
       const dx = (H(x + 1, y, h) - H(x - 1, y, h)) * 0.5, dy = (H(x, y + 1, h) - H(x, y - 1, h)) * 0.5;
       let nx = -dx * k, ny = -dy * k;
       const len = Math.hypot(nx, ny, 1);
@@ -175,6 +183,7 @@ export class PixelBuf {
       const ti = ty * this.w + tx;
       for (let k = 0; k < 4; k++) { this.color[ti * 4 + k] = src.color[si * 4 + k]; this.data[ti * 4 + k] = src.data[si * 4 + k]; }
       this.nlock[ti] = src.nlock[si];
+      this.hf[ti] = src.hf ? src.hf[si] : src.data[si * 4];
     }
   }
 
@@ -185,6 +194,7 @@ export class PixelBuf {
   static fromTransfer(t) {
     const b = Object.create(PixelBuf.prototype);
     b.w = t.w; b.h = t.h; b.color = t.color; b.data = t.data; b.nlock = new Uint8Array(t.w * t.h);
+    b.hf = new Float32Array(t.w * t.h); for (let i = 0; i < t.w * t.h; i++) b.hf[i] = t.data[i * 4];
     return b;
   }
 }

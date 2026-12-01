@@ -7,6 +7,8 @@
 //   floors       N seeds all build valid floors (connected, stairs reachable)
 //   walk         a random walk never puts the player's feet inside a solid tile
 //   walk-frames  every facing of every actor has a distinct pose per walk frame
+//   walk-motion  the lower body really moves between stride extremes; a frozen walk with one
+//                changed pixel per frame (the negative control) must fail this same test
 //   skills       the copies bundled in skills/ match the starter (tools/sync-skills.mjs)
 
 import { existsSync } from 'node:fs';
@@ -117,6 +119,37 @@ function fnv(...arrays) {
     }
   }
   result('walk-frames', !dup.length, dup.length ? `repeated walk frames: ${dup.join(', ')}` : 'all actors: 4 distinct walk frames in all 8 facings');
+}
+
+// walk motion. Distinct bytes per frame isn't enough: a frozen pose with one changed pixel
+// per frame passes walk-frames. Compare only the lower body (the bottom 30% of the figure,
+// shadow excluded) between opposite strides (frames 0/2 and 1/3).
+{
+  const MIN_CHANGE = 6;
+  const lowerBody = (b) => {
+    let top = b.h, bot = -1;
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) { const i = y * b.w + x; if (b.color[i * 4 + 3] && b.hf[i] > 0.5) { top = Math.min(top, y); bot = Math.max(bot, y); } }
+    const set = new Set(), y0 = Math.round(bot - (bot - top) * 0.3);
+    for (let y = y0; y <= bot; y++) for (let x = 0; x < b.w; x++) { const i = y * b.w + x; if (b.color[i * 4 + 3] && b.hf[i] > 0.5) set.add(i); }
+    return set;
+  };
+  const diff = (A, B) => { let n = 0; for (const i of A) if (!B.has(i)) n++; for (const i of B) if (!A.has(i)) n++; return n; };
+  const moves = (frames) => { const z = frames.map(lowerBody); return Math.min(diff(z[0], z[2]), diff(z[1], z[3])); };
+  const stiff = [];
+  let control = Infinity;
+  for (const id of artIds().filter((i) => getArt(i).kind === 'actor')) {
+    for (let facing = 0; facing < 8; facing++) {
+      const frames = [0, 1, 2, 3].map((frame) => bakeArt(id, { facing, frame, moving: true }, 1));
+      const m = moves(frames);
+      if (m < MIN_CHANGE) stiff.push(`${id} facing ${facing} (${m} px)`);
+      // negative control: frame 0 four times, one corner pixel changed per frame
+      const frozen = [0, 1, 2, 3].map((k) => { const b = bakeArt(id, { facing, frame: 0, moving: true }, 1); b.put(k, 0, { c: 0xffffff, h: 1 }); return b; });
+      control = Math.min(control, MIN_CHANGE - moves(frozen));
+    }
+  }
+  const controlCaught = control > 0;
+  result('walk-motion', !stiff.length && controlCaught,
+    !controlCaught ? 'the frozen-walk control passed, so this check is broken' : stiff.length ? `feet barely move: ${stiff.join(', ')}` : `lower body moves at least ${MIN_CHANGE} px between strides in every facing; the frozen-walk control fails as it should`);
 }
 
 // skills: bundled copies of starter modules must match (or the skills teach stale code)

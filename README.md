@@ -111,8 +111,11 @@ cases:
 How they were tested:
 - **The cases:** 16 eval cases, each run by fresh agents with and without the skills, and
   graded by scripts or by blind graders.
-- **Correctness:** in the last full round (round 3) the runs with skills passed every
-  assertion; the runs without passed 85%.
+- **Correctness:** in round 3, the last round to rerun several cases (8 of the 16), the runs
+  with skills passed every assertion against 85% for the baselines they were compared with.
+  Round 4 reran only the goblin and the room: 90% with skills against 91.5% without (the
+  skill room missed a light-pool bar by 0.01). Some skill and code changes landed after the
+  last run, so no round tests exactly what's in the repo.
 - **Look,** in blind side-by-sides against art made without the skills:
   - the skills win on the lantern prop and the renderer;
   - they still lose on the goblin and the lit room, after a targeted fourth round. Two judges

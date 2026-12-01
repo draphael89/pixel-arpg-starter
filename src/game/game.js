@@ -82,6 +82,13 @@ export function createGame(o) {
     state = 'descending'; fadeDir = 1;
     depth++;
     const seed = floorSeed(depth);
+    if (sync) {
+      // stepped: build and commit now, inside this tick, so how a script splits its steps can't
+      // change the result (a promise would commit only after the whole step() returns)
+      try { commit(bakeFloor(buildFloor(seed))); }
+      catch (err) { console.error(`[game] could not build floor ${seed}`, err); depth--; state = 'play'; fadeDir = -1; status(); }
+      return (pending = Promise.resolve());
+    }
     pending = requestFloor(seed, sync).then((b) => {
       // hold until the fade-out finishes (instant when stepped)
       const go = () => { if (fade >= 1 || loop.paused) commit(b); else requestAnimationFrame(go); };

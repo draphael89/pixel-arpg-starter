@@ -23,9 +23,11 @@ Between the G-buffer and the light pass:
      walls: the lower probe's ray is checked for occlusion only along its own short
      interval, not on the way to the upper probes whose radiance it borrows.
    - The **bilinear fix** closes that gap. For each of the four nearest upper probes, trace
-     the lower probe's interval toward that upper probe's position, merge the result with
-     that probe's radiance in that direction, and only then weight the four merged values
-     bilinearly. It costs four traces per direction instead of one.
+     from where the lower probe's interval starts to where that upper probe's interval
+     starts (the upper probe's position plus the direction times the upper interval's start
+     distance). Merge that segment with that probe's radiance in that direction, and only
+     then weight the four merged values bilinearly. It costs four traces per direction
+     instead of one. Emberwick does exactly this (`gi-glsl.js`, the `BFIX` path).
 4. **Gather.** Cascade 0 gives the incoming light per pixel. Weight it by the surface normal,
    and add it in the light pass next to ambient and the analytic lights.
 

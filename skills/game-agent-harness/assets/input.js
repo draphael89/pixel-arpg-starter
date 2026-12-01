@@ -26,11 +26,13 @@ export function createInput(target = typeof window !== 'undefined' ? window : nu
   if (target) {
     target.addEventListener('keydown', (e) => {
       const a = codeToAction.get(e.code);
-      if (!a) return;
+      // Cmd/Ctrl/Alt+key is a browser or OS shortcut, not a move
+      if (!a || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
       if (!e.repeat) { keys.add(e.code); latched.add(a); }
     });
-    target.addEventListener('keyup', (e) => keys.delete(e.code));
+    // macOS sends no keyup for keys released while Cmd is held, so drop them all when Cmd lifts
+    target.addEventListener('keyup', (e) => { if (e.key === 'Meta') keys.clear(); else keys.delete(e.code); });
     target.addEventListener('blur', () => keys.clear());
   }
 
@@ -63,7 +65,7 @@ export function createInput(target = typeof window !== 'undefined' ? window : nu
     },
     script: {
       /** hold until released (-1), or for n ticks */
-      hold: (a, ticks = -1) => { if (!(a in BINDINGS)) throw new Error(`unknown action '${a}'`); scripted.set(a, ticks); },
+      hold: (a, ticks = -1) => { if (!(a in BINDINGS)) throw new Error(`unknown action '${a}'`); scripted.set(a, ticks < 0 ? -1 : Math.ceil(ticks)); },
       release: (a) => scripted.set(a, 0),
       tap: (a, ticks = 1) => input.script.hold(a, ticks),
       releaseAll: () => scripted.clear(),

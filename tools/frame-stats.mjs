@@ -59,7 +59,8 @@ export function frameStats(img, o = {}) {
   }
   // flame: the largest 8-connected cluster of bright warm pixels
   const hot = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = at(x, y); if (c >= 0 && (c >> 16) > 225 && ((c >> 8) & 255) > 140 && (c & 255) < 160) hot[y * w + x] = 1; }
+  // hot: bright warm pixels, the near-white flame core included (r - b >= 40, not b < 160)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = at(x, y); if (c >= 0 && (c >> 16) > 225 && ((c >> 8) & 255) > 140 && (c >> 16) - (c & 255) >= 40) hot[y * w + x] = 1; }
   for (let i = 0; i < w * h; i++) {
     if (hot[i] !== 1) continue;
     let sx = 0, sy = 0, n = 0; const stack = [i]; hot[i] = 2;

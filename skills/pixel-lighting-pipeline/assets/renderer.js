@@ -76,7 +76,7 @@ void main() {
     // 'even': (1 - d²/r²)², a nearly even disc with a soft rim; 'focused': (1 - d/r)², bright at the source
     float att = u_falloff == 1 ? 1.0 - sqrt(d2 / r2) : 1.0 - d2 / r2;
     // wrap lighting: surfaces turned slightly away still catch some light (softer, more readable)
-    float ndl = max((dot(N, normalize(dv)) + u_wrap) / (1.0 + u_wrap), 0.0);
+    float ndl = max((dot(N, dv / max(length(dv), 1e-4)) + u_wrap) / (1.0 + u_wrap), 0.0);   // no NaN when a pixel sits on the light
     L += u_lcol[i] * att * att * ndl;
   }
   vec3 col = c.rgb * shoulder(L);
@@ -210,6 +210,8 @@ export function createRenderer(canvas, opts = {}) {
   let layer = null;
   const live = new Set();
   const voidColor = hex3(RAMPS.void[0]);
+  /** light uniforms, reused every frame */
+  const pos = new Float32Array(MAX_LIGHTS * 4), col = new Float32Array(MAX_LIGHTS * 3);
   const stats = { drawCalls: 0, lights: 0, sprites: 0, floatTargets, scale: 1 };
   let scaleOverride = opts.scale | 0;
 
@@ -273,7 +275,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbLit);
       gl.useProgram(P.light.p);
       bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData);
-      const pos = new Float32Array(MAX_LIGHTS * 4), col = new Float32Array(MAX_LIGHTS * 3);
+      pos.fill(0); col.fill(0);
       const lights = f.lights.slice(0, MAX_LIGHTS);
       lights.forEach((l, i) => {
         pos.set([l.x - cam.x, l.y - cam.y, l.z, l.radius], i * 4);

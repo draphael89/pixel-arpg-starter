@@ -8,6 +8,7 @@
 //                          [--script right:40,down:24] [--gallery] [--out out/captures]
 //
 // --script holds each action for N ticks in turn (actions: up, down, left, right).
+// --strict makes page errors (exceptions, console errors and warnings) fail the run with exit 1.
 // Set CHROME_HEADLESS to use a different headless browser binary.
 
 import { spawn } from 'node:child_process';
@@ -109,6 +110,7 @@ async function main() {
       console.log('gallery: full-page screenshot');
     }
     if (errors.length) console.log(`page reported:\n  ${errors.join('\n  ')}`);
+    if (errors.length && process.argv.includes('--strict')) process.exitCode = 1;   // opt in: page errors fail the run
     // Browser.close may never answer (the browser is gone); don't wait on it
     send('Browser.close').catch(() => {});
     await sleep(150);
