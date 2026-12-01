@@ -5,4 +5,4 @@ import './pieces/dungeon/props.js';
 import './pieces/dungeon/brazier.js';
 import './pieces/hero/figure.js';
 
-export { getArt, artIds, bakeArt, artLight } from './registry.js';
+export { getArt, artIds, bakeArt, artLight, refRectFor } from './registry.js';

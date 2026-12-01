@@ -27,6 +27,89 @@ https://github.com/draphael89/pixel-arpg-starter; copy it into the project.
 All of these are DOM-free on purpose: the same painter runs in the page, in a bake worker and
 in Node tools.
 
+## The locked practice: judge the read at 1× in albedo before you touch light
+
+When a piece doesn't read in the game, the cause is one of three faults, and each lives in a
+different layer. Lighting, the palette snap and dither can hide all three or fake any of
+them. So find out which one you have before you change anything.
+
+**Symptom.** At game scale the piece doesn't read. Its parts merge into a blob, a creature
+doesn't look like what it is, or a walk doesn't look like walking.
+
+**The cheapest observation.** Render three things at 1× (no upscale), on the colour of the
+floor it will stand on, and look at them together:
+1. `renderPreview(buf, 'albedo')` for every facing;
+2. `renderPreview(buf, 'snapped')` for the same facings, or the piece in a captured frame;
+3. one facing's walk frames in a row, each frame shifted sideways by the distance the body
+   travels in one frame, so the strip shows the feet in world space.
+
+For each part that has to read (head, torso, legs, held item, the feature that says what it
+is), ask two questions: can you point to it in the albedo? Can you point to it in the
+snapped render? In the walk strip, ask: does each foot land and then stay at the same world
+position while it carries the body? A 4× copy helps you count pixels, but judge at 1×.
+Detail that needs the zoom doesn't exist for the player. (The shifted strip is a suggested
+observation; no blind round has tested it yet.)
+
+**The correction depends on what you saw.**
+
+| What you saw | Where the fault is | Change this | Leave this alone |
+|---|---|---|---|
+| Parts merge **in albedo** | the painting: values, proportions, pose | values, proportions or pose (list below) | light, dither, palette mapping: they can't separate what the albedo merged |
+| Parts read in albedo but merge **in the snapped frame** | the light or the palette mapping | normals, ramp steps, dither (list below) | the albedo, which already works |
+| Each still reads, but **the feet slide or the wrong foot lifts** in the shifted strip | timing and contact | which foot is planted on each frame, stride length against speed, holds (list below) | the albedo and the light |
+
+Parts merge in albedo:
+- Give head, torso, legs and any held item their own ramp, or keep them at least two ramp
+  steps apart where they meet. One garment can share a ramp: `example-figure.js`'s hood and
+  cloak are one cloth, and its dark face opening separates head from body instead.
+- Make legs and feet contrast with the floor they stand on.
+- Make limbs and ears at least 2 px thick. Only thin held things, such as a spear shaft,
+  stay 1 px.
+- Separate the feet clearly at the ends of the stride: a few pixels, not one. A walk whose
+  legs merge in every still fails here, not in timing.
+- If the creature doesn't say what it is in albedo, look at its identity colour against its
+  clothing and at its signature feature from behind. The goblin case shows a creature that
+  lost on exactly this; the fix the judges suggested (a saturated colour, big ears from
+  every facing) is still untested.
+- Outline the silhouette, not the inside. Keep the near-black `outline()` on the outer edge.
+  Where parts overlap inside the sprite (an arm over the body), separate them with a shade
+  one or two steps darker than the part, not black.
+- Draw accents (eyes, mouths, inner ears, gems, wounds) only on facings where they face the
+  viewer. Check every back facing for stray accent colours.
+- If the pose hides a part (a spear across the face), change the pose, not the colours.
+
+Parts read in albedo but merge once lit and snapped:
+- Smooth the normals across each part. Neighbouring pixels whose normals differ are lit
+  differently, snap to different colours, and read as mottling.
+- Give the material its own ramp with enough steps (see "Pick colours from palette ramps"
+  below), so lit values don't fall between distant entries.
+- Reduce dither. Dither settings are a look decision for the whole frame: make it with a
+  blind A/B in `pixel-lighting-pipeline`, not on this one piece.
+
+Each still reads, but the contact doesn't:
+- Check which foot is planted on each frame. The planted foot stays still on the ground
+  while the body passes over it; the lifted foot is the one swinging forward. The starter's
+  hero once lifted the planted foot instead.
+- Match the stride to the movement speed, so the planted foot doesn't slide.
+- Then look at frame timing, such as holding the contact frame longer, before you add frames.
+- A ground shadow, a dark ellipse under the feet, helps a step read as landing. A blind A/B
+  of the starter's hero preferred it (its confidence wasn't recorded). `example-figure.js`
+  draws it after the outline pass, only on empty pixels, so it gets no outline and never
+  covers the figure. Leave two spare rows below the feet for it.
+
+**The failure its eval must catch.** An agent that fixes the wrong layer: one that tunes
+light or dither for a creature whose parts already merge in albedo, repaints a piece whose
+albedo already reads, or adds frames to a walk whose contact is wrong. A good case hands over
+a piece with exactly one of the three faults. It checks that the change lands in the matching
+layer, and that the albedo, snapped and walk-strip renders were made and looked at. The
+shipped `goblin-eight-facings` case checks structure (facings, hands, channels), not this
+split.
+
+**Worked case:** `references/goblin-case.md` traces a goblin through three blind rounds:
+what each judge saw, which layer each fault most likely sat in, the sizes involved, and what
+is still untested. Read it before you paint a creature, or when a judge says a character "reads as a
+blob" or doesn't look like what it is.
+
 ## The pixel contract
 
 Every pixel has two RGBA8 values:
@@ -105,68 +188,6 @@ position, or a room's id; its only order-dependent seeds are inside one material
 - **Take every random choice from `rng`** or from `rand01` / `fbm` seeded with
   `rng.next()`. `Math.random` makes captures and checks meaningless.
 
-## Readability at game scale
-
-Correct channels don't make art read. In blind comparisons, plainer art made without this
-skill beat art made with it. A goblin with every channel correct lost with high confidence:
-the judge saw "a mottled green blob with the head merged into the torso". What decided it:
-
-- **Separate the parts by material and value.**
-  - Give head, torso, legs and any held item their own ramp, or keep them at least two
-    ramp steps apart where they meet.
-  - One garment can share a ramp: `example-figure.js`'s hood and cloak are one piece of
-    cloth, and the dark face opening separates head from body instead.
-  - A body painted in one material merges into a blob at 1×. Clothing is the easy way to
-    break it up.
-  - Legs and feet need to contrast with the floor they stand on.
-- **Build small creatures chunky.**
-  - In a later blind comparison, a goblin whose silhouette averaged 19×27 px beat one of
-    14×26 px, with medium-high confidence. The judge called the narrow one "spindly", with
-    ears as "thin 1-pixel spikes".
-  - Keep a squat creature's silhouette roughly two-thirds as wide as it is tall, and its
-    head about a third of the height.
-  - `example-figure.js` is a slim cloaked human (14×25 px). That suits it, but don't copy
-    its proportions for goblins, beasts or anything squat.
-- **Give a creature its identity colour and signature features.**
-  - Width alone didn't fix the goblin. Rebuilt at 17×29 px, it still lost (medium
-    confidence): the judge saw "a dull olive bald dome" whose ears nearly vanished from
-    behind, against a saturated green goblin with big ears.
-  - Saturate the identity colour, and keep it clearly apart in hue and value from the
-    clothing.
-  - Exaggerate the features that say what it is (a goblin's ears) so they show from every
-    facing, back views included.
-  - Make limbs and ears at least 2 px thick. Only thin held things, such as a spear shaft,
-    stay 1 px.
-- **Make the walk read at 1×.**
-  - The same judge saw the winner's "legs alternate" and the loser's "legs barely
-    articulate".
-  - Separate the feet clearly at the ends of the stride (a few pixels, not one).
-  - Give every actor a ground shadow, a dark ellipse under the feet, so each step reads as
-    planted. The judges noticed and liked it in both rounds, and a blind side-by-side of the
-    starter's hero with and without one preferred the shadow.
-  - `example-figure.js` draws it after the outline pass, only on empty pixels, so it gets no
-    outline and never covers the figure. Leave two spare rows below the feet for it.
-- **Outline the silhouette, not the inside.** Keep the near-black `outline()` on the outer
-  edge. Where parts overlap inside the sprite (an arm over the body), separate them with a
-  shade one or two steps darker than the part, not black. A second judge read a thin goblin
-  with black lines inside it as "a black-outlined matchstick".
-- **Draw accents only where they'd be seen.**
-  - Eyes, mouths, inner ears, gems and wounds pull the eye.
-  - Draw them only on facings where they face the viewer. A red inner ear that also showed
-    from behind read as a pair of eyes on the back views.
-  - Check every back facing for stray accent colours.
-- **Judge the snapped render at 1×, on the game's floor.**
-  - Most of the goblin's mottling wasn't painted. 14% of its painted pixels differed from
-    all four neighbours; after lighting and the palette snap that rose to 24%, and to 35%
-    with dither.
-  - A clean albedo can still mottle once lit. Neighbouring pixels whose normals differ are
-    lit differently, so they snap to different colours, and dither adds more on top.
-  - The fixes: smoother normals across each part, more ramp steps for the material, and
-    less dither (`pixel-lighting-pipeline`; the starter now ships a much wider dead zone).
-- **Mark in clusters, not single pixels.** Place a few deliberate marks of 2–3 pixels (warts,
-  rust, cracks) rather than scattering single pixels by a per-pixel hash. Keep most of each
-  surface on its base step.
-
 ## Recipes
 
 `references/painting-recipes.md` has worked recipes:
@@ -241,15 +262,15 @@ Look at every channel, not just the colour. Use `renderPreview(buf, mode)` with 
 
 | Mode | What it shows | Look for |
 |---|---|---|
-| `snapped` | the game's final palette | |
+| `albedo` | colour only | parts that merge: judge this first, at 1× (see the locked practice) |
+| `snapped` | the game's final palette | parts that read in albedo but merge here |
 | `lit` | lit with a fixed key light | |
-| `albedo` | colour only | |
 | `normal` | surface direction as colour | colours that flip on upright parts: height was painted wrong |
 | `height` | height as grey | |
 | `emissive` | the glow mask | glow where none should be |
 
-Compare the `snapped` render to the reference crop at the same display size (see
-`reference-art-loop`).
+Once the albedo reads, compare the `snapped` render to the reference crop at the same
+display size (see `reference-art-loop`).
 
 **The preview light must come from in front of the viewer.** In `palette.js`,
 `LIGHTING.PREVIEW_KEY` is a key light from the upper left of the image, between the viewer
@@ -270,9 +291,9 @@ for no reason, check this first.
 | Every preview darker than its albedo | preview key light behind the objects | check `LIGHTING.PREVIEW_KEY` (see above) |
 | Walk looks like it skips a frame | two frames identical (`sin` stride) | `cos` stride plus a lifted foot on passing frames |
 | Speckled dithering on a large area | the ramp is too short, so lit values fall between distant colours | add ramp steps, or keep that area's albedo on one ramp |
-| A character reads as a blob | one material and value from head to feet | separate parts by ramp or by 2+ steps; add clothing |
+| A character reads as a blob | look at the albedo at 1× first: the locked practice tells the three causes apart | the fix for the layer the fault is in |
 | Marks on the back view read as eyes | an accent colour drawn on every facing | draw accents only on facings that show them |
-| Clean albedo, mottled once lit | neighbouring normals differ, and dither covers whole surfaces | smooth the normals across each part; widen the dither dead zone |
+| Clean albedo, mottled once lit | neighbouring normals differ, and dither covers whole surfaces | smooth the normals across each part; A/B less dither (`pixel-lighting-pipeline`) |
 | Outline glows or looks dark-haloed | the outline took a high height | pass `outline(c, { h })` |
 | Variants look identical | shapes overlap or touch, or `params` aren't read | check the 1 px gaps, and log the params passed |
 | A piece changes when an unrelated piece is added | seeded by list position | seed by id plus position |

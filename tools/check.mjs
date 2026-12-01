@@ -9,9 +9,12 @@
 //   walk-frames  every facing of every actor has a distinct pose per walk frame
 //   walk-motion  the lower body really moves between stride extremes; a frozen walk with one
 //                changed pixel per frame (the negative control) must fail this same test
+//   crops        find-crops boxes every item on a noisy fixture sheet without its shadow, pale grey
+//                items included; the old shadow rule (--shadows all) is the control and must fail
 //   skills       the copies bundled in skills/ match the starter (tools/sync-skills.mjs)
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +153,22 @@ function fnv(...arrays) {
   const controlCaught = control > 0;
   result('walk-motion', !stiff.length && controlCaught,
     !controlCaught ? 'the frozen-walk control passed, so this check is broken' : stiff.length ? `feet barely move: ${stiff.join(', ')}` : `lower body moves at least ${MIN_CHANGE} px between strides in every facing; the frozen-walk control fails as it should`);
+}
+
+// crops: the crop finder against a fixture with known boxes (tools/make-crop-cases.mjs)
+{
+  const truth = JSON.parse(readFileSync(join(ROOT, 'refs', 'fixtures', 'crop-cases.json'), 'utf8'));
+  const iou = (p, q) => { const ix = Math.max(0, Math.min(p[0] + p[2], q[0] + q[2]) - Math.max(p[0], q[0])), iy = Math.max(0, Math.min(p[1] + p[3], q[1] + q[3]) - Math.max(p[1], q[1])); const i = ix * iy; return i / (p[2] * p[3] + q[2] * q[3] - i); };
+  const tmp = mkdtempSync(join(tmpdir(), 'crops-'));
+  const misses = (mode) => {
+    const r = spawnSync(process.execPath, [join(ROOT, 'tools', 'find-crops.mjs'), join(ROOT, 'refs', 'fixtures', 'crop-cases.png'), '--shadows', mode, '--out', join(tmp, `${mode}.png`)], { encoding: 'utf8' });
+    const rects = [...r.stdout.matchAll(/refRect: \[(\d+), (\d+), (\d+), (\d+)\]/g)].map((m) => m.slice(1).map(Number));
+    return truth.filter((t) => !t.limit && Math.max(0, ...rects.map((q) => iou(t.rect, q))) < 0.85).map((t) => t.name);
+  };
+  const miss = misses('drop'), control = misses('all');
+  rmSync(tmp, { recursive: true, force: true });
+  result('crops', !miss.length && control.length > 0,
+    !control.length ? 'the old shadow rule passed too, so this check is broken' : miss.length ? `boxes off (IoU < 0.85): ${miss.join(', ')}` : `${truth.filter((t) => !t.limit).length} items boxed at IoU >= 0.85, pale grey ones included; the old rule loses ${control.length} as it should`);
 }
 
 // skills: bundled copies of starter modules must match (or the skills teach stale code)

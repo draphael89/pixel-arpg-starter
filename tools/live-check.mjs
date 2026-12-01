@@ -6,6 +6,7 @@
 //
 //   node live-check.mjs https://user.github.io/game/ [--ready "expr"] [--info "expr"]
 //        [--capture "expr returning a PNG data URL"] [--out frame.png] [--shot page.png] [--timeout 30000]
+// Without --out or --shot, the frame and page screenshot go to a new folder in the system temp dir.
 //
 // Defaults assume a window.__game debug handle (ready, info(), pause(), capture(view));
 // pass other expressions for other games, or --ready "document.readyState === 'complete'".
@@ -22,7 +23,10 @@ if (!url) { console.error('usage: node live-check.mjs <url> [--ready expr] [--in
 const READY = opt('--ready', '!!(window.__game && window.__game.ready)');
 const INFO = opt('--info', 'window.__game && window.__game.info ? window.__game.info() : null');
 const CAPTURE = opt('--capture', 'window.__game && window.__game.capture ? (window.__game.pause && window.__game.pause(true), window.__game.capture("final")) : null');
-const OUT = opt('--out', 'live-frame.png'), SHOT = opt('--shot', 'live-page.png'), TIMEOUT = Number(opt('--timeout', 30000));
+// unnamed files go beside the one you named, or in a fresh temp folder, never into the current
+// folder (which is usually the repo being checked)
+const SAVE_DIR = opt('--shot') ? dirname(opt('--shot')) : opt('--out') ? dirname(opt('--out')) : mkdtempSync(join(tmpdir(), 'live-check-'));
+const OUT = opt('--out', join(SAVE_DIR, 'live-frame.png')), SHOT = opt('--shot', join(SAVE_DIR, 'live-page.png')), TIMEOUT = Number(opt('--timeout', 30000));
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;

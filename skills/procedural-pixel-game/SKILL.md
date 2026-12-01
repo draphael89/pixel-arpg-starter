@@ -50,9 +50,10 @@ Load only the skill for the part in hand; each is self-contained.
   - Fix these early: every painter depends on them.
   - **Let the scene fill the frame.** Size rooms, or the internal resolution, so the space the
     player is in fills most of the view.
-    - A test room of 18×10 tiles sat small inside wide dark margins in a 480×270 frame and
-      lost a blind comparison partly for that.
-    - The room it lost to filled a 320×192 frame, with the fire at its centre.
+    - A test room that sat small inside wide dark margins in a 480×270 frame lost a blind
+      comparison partly for that. The room it lost to filled a 320×192 frame, with the fire
+      at its centre.
+    - Check it with the player gate below, not by measuring.
 - **Characters: procedural.** A top-down game needs 4–8 facings per creature; one code
   definition renders all of them. Keep hand-drawn sprites as a fallback only for a hero that
   procedural art can't get good enough.
@@ -68,58 +69,140 @@ Load only the skill for the part in hand; each is self-contained.
   - Deterministic stepping is what makes captures, bots and regression checks possible.
 - **Hosting: static files.** GitHub Pages works with no configuration.
 
+## The first accepted milestone: one replayable room
+
+Don't start with a reference library, a full tile set or a level generator. Start with one
+room that a clean clone builds and anyone can replay:
+- a floor, walls, one light source, a way out (a door or stairs) and the player, all painted
+  in code;
+- an authored layout inside the seeded generator: fix the sockets (where the entrance, the
+  fire and the exit sit) so the composition is designed, and let the seed vary the rest
+  (tile variants, props, cracks). `?seed=7` gives the same room every time;
+- the player walking under real input and stopping at walls;
+- lit and palette-snapped by the real renderer;
+- testable without a person: `?paused=1`, `step(n)`, scripted input and `capture()`.
+
+Why this first:
+- It is the smallest thing in which every part has to work together, and the first thing a
+  new player could judge.
+- Art judged alone on a contact sheet can match its reference and still fail in the room.
+- A room built with these skills once passed every machine check and still lost blind
+  comparisons on composition and light.
+
+Then make **a second, different room** (another layout, with its own sockets) that passes the same gates
+without hand-tuning. Only that shows the techniques were learned, not fitted to one scene.
+
+## Gates
+
+Every step ends in a gate an agent can run without a person. There are two kinds.
+
+**Machine gates** are commands that pass or fail. They prove the room is correct:
+deterministic, on-palette, valid. Give every one that stands for something seen a negative
+control that must fail (`game-agent-harness`).
+
+**Player gates** are observations of what a new player sees, understands and does. They
+replace "does it look good?", which a judge can answer without saying anything you can act
+on.
+1. Show a fresh observer the first frame at native scale (1× or the game's own upscale), or
+   a few seconds of play, with no explanation. Use a person when you can. Otherwise use a
+   fresh agent or vision model that hasn't seen the code or your intent.
+2. Ask open questions, and write the answers down before comparing them with what you
+   meant:
+   - **Sees:** what do you notice first? Point to the player. Where is the light coming
+     from?
+   - **Understands:** what kind of place is this? Where can you go? Which way is out?
+     What's dangerous?
+   - **Does:** given only the controls, what do you do first? A person plays. An agent
+     drives the game through the debug handle, one capture after each move. Does it reach
+     the exit, and how long does it take?
+3. The gate passes when the answers match your intent. When they don't, the answer says
+   where to look:
+   - the player is hard to find: the character's read (`procedural-pixel-art`'s locked
+     practice);
+   - the light isn't seen as coming from the fire: the light settings (a blind A/B in
+     `pixel-lighting-pipeline`);
+   - the eye lands on empty space: composition (`reference-art-loop`'s scene target).
+
+Two habits make the gates honest:
+- **Never grade what you just made by looking at it yourself.** You'll see what you meant.
+- **Decide a choice between two versions by blind A/B.** Show both as unlabelled A and B,
+  with labels assigned at random, and ask which is better and why. A blind verdict once
+  overturned a change its author was sure of.
+
+Why these questions: no player gate has been run on these skills yet. But in blind A/B
+rounds, judges said a skill-built room sat "small inside wide dark margins" (the room it lost
+to filled a 320×192 frame, with the fire at its centre). They said the next skill-built
+room's "brazier barely changes the floor colour". In the starter's own opening frame at seed
+7, the background colour fills 78.9% of the frame. Each of these is an answer to "what do
+you notice first?", and no machine gate flagged any of them.
+
+**The failure its eval must catch.**
+- An agent that calls the first milestone done on machine gates alone.
+- An agent that grades its own frames.
+- An agent that builds the reference library, tile set or level generator before one room
+  is playable and replayable.
+
+A good case asks for a first playable room. It checks that a fresh observer's answers to
+"sees, understands, does" were recorded and compared with the intent.
+
 ## Build order
 
-Every step ends in a gate an agent can run without a person.
-- **Machine gates** are commands that pass or fail.
-- **Eye gates** are for art, which no number fully judges. Give a fresh agent (or a vision
-  model) the candidate and the reference as unlabelled A and B, ask which matches better
-  and why, and record the verdict.
-  - Never grade art you just made by looking at it yourself: you'll see what you meant.
-  - A blind verdict here once overturned a change the author was sure of.
-
-1. **References and art direction** (`reference-art-loop`).
-   - Do: palette ramps, scale, one locked sheet per category.
-   - Machine gate: every planned piece names a `ref` file that exists and a `refRect`
-     (the starter's `tools/sheets.mjs` prints `ref: missing` or `none` per piece; zero gaps).
-2. **The judging setup** (`reference-art-loop`, `game-agent-harness`).
-   - Do: a gallery, Node contact sheets, headless captures, the debug handle.
-   - Machine gate: `side-by-side.mjs --diff` prints silhouette IoU for a real piece, and the
-     contact-sheet command (the starter's `tools/sheets.mjs`, which needs no browser) exits 0
-     for every piece.
-3. **Loop, input, palette snap** (`game-agent-harness`, `pixel-lighting-pipeline`).
-   - Machine gate: every palette colour snaps to itself at all 16 dither positions, and two
-     captures of `?seed=7&paused=1` after `step(120)` hash identically.
-4. **Minimal lighting** (`pixel-lighting-pipeline`): G-buffer, point lights with height,
-   emissive. Bring it in early so pieces are judged under the game's own light, not only
-   the preview light.
-   - Machine gate: the final frame uses only palette colours, and the normal view isn't flat
-     on upright props.
-5. **One biome's tiles and props** (`procedural-pixel-art`).
+1. **One replayable room** (`game-agent-harness`, `pixel-lighting-pipeline`,
+   `procedural-pixel-art`, `reference-art-loop` for one mood shot and the palette).
+   - Do:
+     - palette ramps and scale;
+     - the fixed-step loop, input, the seeded RNG and the debug handle;
+     - minimal lighting (G-buffer, point lights with height, emissive) and the palette
+       snap;
+     - floor, wall, light source and player;
+     - the judging setup: a gallery or Node contact sheets, headless captures, and
+       `side-by-side.mjs`.
+   - Machine gates:
+     - every palette colour snaps to itself at all 16 dither positions;
+     - two fresh loads of `?seed=7&paused=1`, after `step(120)`, give captures that hash
+       identically, and another seed gives a different room;
+     - holding a direction moves the player, and it stops at a wall;
+     - the final frame uses only palette colours;
+     - the contact-sheet or capture command exits 0, and its images show every piece.
+   - Player gate: the room passes "sees, understands, does".
+2. **A second, different room** from the same code.
+   - Machine gate: as step 1.
+   - Player gate: as step 1, with no hand-tuning for this room.
+3. **References and art direction** (`reference-art-loop`).
+   - Do: lock one sheet per category, with a turnaround and phase strip per character, and
+     a mood shot per room type.
+   - Machine gates:
+     - every planned piece names a `ref` file that exists and a `refRect` (the starter's
+       `tools/sheets.mjs` prints `ref: missing` or `none` per piece; zero gaps);
+     - `side-by-side.mjs --diff` prints silhouette IoU for a real piece against its crop.
+4. **One biome's tiles and props** (`procedural-pixel-art`).
    - Machine gate: each piece's silhouette IoU against its crop is at least 0.85, or higher
-     than on each of the previous two passes. That only shows the shape is converging; the
-     eye gate decides whether it matches.
-   - Eye gate: a blind A/B against the crop, in the contact sheet and in a captured frame.
-6. **One procedural creature in every facing** (`procedural-pixel-art`).
-   - Machine gate: all facings × walk frames (`moving: true`) hash differently, and the held
-     item stays in the same hand (check the item's side relative to the body's right vector).
-     Idle poses are allowed to repeat.
-   - Eye gate: blind A/B against the turnaround, for each facing.
-7. **Level generator and bake** (`seeded-dungeon-floors`).
+     than on each of the previous two passes. That only shows the shape is converging.
+   - Player gate: in a captured room, an observer names each prop without being told.
+5. **One procedural creature in every facing** (`procedural-pixel-art`).
+   - Machine gate: all facings × walk frames (`moving: true`) hash differently. The lower
+     body moves between strides, with a frozen-walk control that fails. The held item stays
+     in the same hand (check the item's side relative to the body's right vector). Idle
+     poses are allowed to repeat.
+   - Player gate: an observer says what the creature is, and which way it faces, from every
+     facing at 1×.
+6. **Level generator and bake** (`seeded-dungeon-floors`).
    - Machine gate: 300 or more seeds validate, and the same seed gives identical bytes.
-8. **Game systems.** Combat, enemies, loot, audio and saves; the skills above don't cover
-   these. Give each one a scripted check through the debug handle.
-   - Don't hold all play until the art is done, or you can end up with a polished room and
-     no game. Steps 5–8 can interleave: once one biome's tiles and the player exist, add
-     movement, one enemy and one way to die, then keep the game playable while art improves.
-9. **Ship** (`github-pages-game-deploy`).
+   - Player gate: on a few random seeds, an observer finds the way out of the start room.
+7. **Game systems.** Combat, enemies, loot, audio and saves; the skills above don't cover
+   these.
+   - Give each one a scripted check through the debug handle, and a player gate for the
+     action: can an observer tell when they hit, and when they were hit?
+   - Keep the game playable from step 1 on. Don't hold all play until the art is done, or
+     you can end up with a polished room and no game.
+8. **Ship** (`github-pages-game-deploy`).
    - Machine gate: `live-check.mjs` on the live URL exits 0 (ready, no HTTP or console
      errors).
-10. **Optional: bounce lighting.** Radiance cascades as the top quality tier
-    (`pixel-lighting-pipeline` has the notes). Last, because the game must look right
-    without it.
-    - Machine gate: the frame stays on-palette within the frame-time budget.
-    - Eye gate: a blind A/B against the plain-lit frame.
+9. **Optional: bounce lighting.** Radiance cascades as the top quality tier
+   (`pixel-lighting-pipeline` has the notes). It comes last, because the game must look
+   right without it.
+   - Machine gate: the frame stays on-palette within the frame-time budget.
+   - Player gate: a blind A/B against the plain-lit frame.
 
 **Types without a build step:** JSDoc annotations can be checked with
 `tsc --noEmit --allowJs --checkJs` if TypeScript is available. That's optional, and it never
@@ -139,14 +222,15 @@ In Emberwick's code:
 | Everything else | ~11% |
 
 An agent writes code volume fast, so the real cost is **judging whether each piece matches
-its reference.** That's why the judging setup comes second, before most game code. Budget
-the art iterations, not the lines.
+its reference** and whether a new player reads the result. That's why the judging setup
+is part of the first milestone, before most game code. Budget the art iterations, not the
+lines.
 
 ## Lessons that cost time to learn
 
 - **Exact palette colours can flicker.** Rounding input colours to 64 levels nudges an exact
   palette colour toward a neighbour, and the ordered dither then flips it. A dead zone on the
-  dither weight fixes it; make it wide (0.45), as the next lessons explain.
+  dither weight fixes it. How wide to make it is a look decision (see below).
 - **Anchor dithering to world pixels, not screen pixels**, or it crawls when the camera moves.
 - **A pause key read inside the simulation tick can never unpause**, because a paused loop
   runs no ticks. Listen for it outside the tick.
@@ -169,13 +253,16 @@ the art iterations, not the lines.
 - **Small palettes need a same-ramp dither partner; larger ones may not.** Decide on blind
   side-by-sides of real captures, not on numbers.
 - **Passing every check doesn't mean it looks good.**
-  - In one test round, art built with these skills passed every assertion, yet lost all
-    four blind look comparisons to plainer art built without them.
-  - The fixes came from the judges' words: a much wider dither dead zone, coloured light
-    rolled off by hue, a stronger fire, and character parts separated by material.
-  - Keep the eye gates in the build order.
-- **Dither far less than seems right.** Dither over lit floors read as grit, and on
-  sprites as dirt. A dead zone of 0.45 beat 0.35, 0.25 and 0.12 in blind side-by-sides.
+  - In round 2 of the skill tests, art built with these skills lost all four blind look
+    comparisons to plainer art built without them. In round 3 it passed every assertion
+    and still lost two of the four.
+  - The useful part was the judges' words, which named specific faults: "a mottled green
+    blob" of a goblin, a room "lit almost evenly". Keep the player gates in the build
+    order.
+- **Look settings come from blind A/Bs on your own frames, not from someone else's
+  numbers.** The starter's dither dead zone, tone curve and light strength were each
+  chosen that way, one variable at a time. `pixel-lighting-pipeline` has the worked cases,
+  including what they don't prove.
 - **Roll off coloured light by hue.** Rolled off per channel, a stronger warm light turned
   the floor greyer, not warmer.
 - **Determinism must hold in real play.** A separate test mode passes its tests while the

@@ -16,7 +16,9 @@ import { PixelBuf } from './pixelbuf.js';
  * @property {Record<string, any>} [params]       defaults merged under every bake
  * @property {Array<Record<string, any>>} [variants]  param sets the gallery and sheets show
  * @property {string} [ref]            path to the locked reference image, from the repo root
- * @property {[number, number, number, number]} [refRect]  crop of that image: x, y, w, h
+ * @property {[number, number, number, number] | ((params: Record<string, any>) => [number, number, number, number])} [refRect]
+ *   crop of that image: x, y, w, h; or a function of the params, so each facing or frame is compared
+ *   with its own cell of a turnaround or animation sheet (like with like)
  * @property {string} [notes]          what to match in the reference (read by people and agents)
  * @property {(params: Record<string, any>) => ({ dx: number, dy: number, z?: number, radius: number, color: number, intensity: number, flicker?: number } | null)} [light]
  * @property {(params: Record<string, any>, rng: ReturnType<typeof createRng>) => PixelBuf} bake
@@ -56,6 +58,12 @@ export function bakeArt(id, params = {}, seed = 1) {
 }
 
 /** The light a placed piece emits, or null. */
+/** the reference crop for one set of params (refRect may depend on facing, frame, variant) */
+export function refRectFor(def, params = {}) {
+  if (typeof def.refRect !== 'function') return def.refRect;
+  return def.refRect({ ...def.params, ...params });
+}
+
 export function artLight(id, params = {}) {
   const def = getArt(id);
   return def.light ? def.light({ ...def.params, ...params }) : null;

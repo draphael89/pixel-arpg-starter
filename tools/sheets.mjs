@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { artIds, getArt, bakeArt } from '../src/art/index.js';
+import { artIds, getArt, bakeArt, refRectFor } from '../src/art/index.js';
 import { renderPreview, PREVIEW_MODES } from '../src/art/preview.js';
 import { decodePng, encodePng } from './png.mjs';
 import { Img, textWidth } from './image.mjs';
@@ -49,7 +49,7 @@ function sheetFor(id) {
   const img = new Img(W, Math.max(H, 60), BG);
 
   img.text(id, PAD, PAD, INK);
-  const refNote = ref.status === 'ok' ? `${def.ref} [${def.refRect ?? 'full'}]` : ref.status === 'none' ? 'no reference declared' : ref.status === 'missing' ? `missing ${def.ref}` : `unreadable ${def.ref}: ${ref.msg}`;
+  const refNote = ref.status === 'ok' ? `${def.ref} [${typeof def.refRect === 'function' ? 'a cell per variant' : def.refRect ?? 'full'}]` : ref.status === 'none' ? 'no reference declared' : ref.status === 'missing' ? `missing ${def.ref}` : `unreadable ${def.ref}: ${ref.msg}`;
   img.text(refNote, PAD + textWidth(id) + 12, PAD, ref.status === 'ok' ? DIM : WARN);
   COLS.forEach((c, i) => img.text(c, PAD + i * (cw + GAP), PAD + 14, DIM));
 
@@ -61,7 +61,7 @@ function sheetFor(id) {
       img.checker(x0, cy, cw, ch);
       if (c === 'ref') {
         if (ref.status === 'ok') {
-          const crop = def.refRect ?? [0, 0, ref.img.w, ref.img.h];
+          const crop = refRectFor(def, v) ?? [0, 0, ref.img.w, ref.img.h];
           img.blitFit(ref.img.rgba, ref.img.w, crop, x0, cy, cw, ch);
         } else {
           img.text(ref.status === 'none' ? 'NONE' : 'MISSING', x0 + 4, cy + 4, WARN);

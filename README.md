@@ -52,8 +52,9 @@ comments on `LIGHTING` and `DITHER_PARTNER` in `src/engine/palette.js`):
 | `node tools/check.mjs` | Every piece bakes the same twice, the palette survives its own snap, the same seed gives identical bytes, 300 floors validate, a random walk never enters a wall, every walk frame differs, and the skill copies are in sync. |
 | `node tools/sheets.mjs [--only id]` | Contact sheets in `out/sheets/`: reference crop beside the snapped, lit and per-channel renders of every piece and variant. No browser. |
 | `node tools/capture.mjs [--seed 7] [--gallery]` | Real WebGL frames in `out/captures/` from headless Chromium: the final frame and every debug view, plus a page screenshot. |
-| `node tools/find-crops.mjs sheet.png` | Finds every item on a flat-background reference sheet and prints tight `refRect`s, plus an annotated copy. |
-| `node tools/side-by-side.mjs --ref … --rect … --piece … --diff` | A reference crop beside your render, with a difference panel, silhouette IoU and colour difference. |
+| `node tools/find-crops.mjs sheet.png` | Finds every item on a flat-background reference sheet and prints tight `refRect`s, plus an annotated copy. Leaves out soft shadows and keeps pale grey items. |
+| `node tools/side-by-side.mjs --ref … --rect … --piece … --diff` | A reference crop beside your render, with a difference panel, silhouette IoU and colour difference (OKLab ΔE). |
+| `node tools/blind-ab.mjs make --a A.png --b B.png --out dir` | Sets up a blind A/B: each pair in both orders under random names, plus a key; `score` tallies a judge's answers and flags answers that follow the side. |
 | `node tools/frame-stats.mjs frame.png` | Numbers to track while tuning a captured frame: colours, isolated pixels, dithered checker, warm share, and the light pool around the largest flame in view. Decide look changes blind; these show what a change did. |
 | `node tools/live-check.mjs <url>` | Boots the deployed game in real time and reports HTTP errors, console errors and `info()`, plus a captured frame. |
 | `node tools/sync-skills.mjs [--check]` | Copies the starter's modules into `skills/` (the starter is the single source); `--check` reports drift. |
@@ -88,7 +89,7 @@ src/world/     floor generator + validation, bake, bake worker
 src/game/      player movement and the game itself
 refs/locked/   approved reference images (empty until you add them; see its README)
 refs/fixtures/ the pipeline test card, not game art
-tools/         serve, check, sheets, capture, find-crops, side-by-side, frame-stats, live-check, sync-skills, PNG codec
+tools/         serve, check, sheets, capture, find-crops, side-by-side, blind-ab, frame-stats, live-check, sync-skills, PNG codec
 skills/        eight agent skills built from this starter (see below)
 ```
 
@@ -114,13 +115,22 @@ How they were tested:
 - **Correctness:** in round 3, the last round to rerun several cases (8 of the 16), the runs
   with skills passed every assertion against 85% for the baselines they were compared with.
   Round 4 reran only the goblin and the room: 90% with skills against 91.5% without (the
-  skill room missed a light-pool bar by 0.01). Some skill and code changes landed after the
-  last run, so no round tests exactly what's in the repo.
+  skill room missed a light-pool bar by 0.01). Round 5 reran both with the rewritten skills:
+  the goblin passed its own checks, and the room passed 4 of its 5 graders, missing the same
+  light-pool bar (ratio 1.36 against 1.5).
 - **Look,** in blind side-by-sides against art made without the skills:
   - the skills win on the lantern prop and the renderer;
-  - they still lose on the goblin and the lit room, after a targeted fourth round. Two judges
-    from different model families agreed on those.
-- **Not tested:** whether each skill triggers on the right requests.
+  - after the skills were rewritten as decision procedures (round 5), they also win on the
+    goblin and the lit room. Two judges from different model families (Claude and Gemini)
+    picked the skill-built version in both left/right orders, with medium confidence. Both
+    still preferred the plainer art in one respect each: the baseline goblin looks more like
+    a goblin (fangs, eyes, wide ears), and the baseline room has the stronger firelight.
+- **Triggering:** 15 sample requests sent through `claude -p` with the skills installed, one
+  run each. All 10 aimed at the five core skills triggered the right skill, and none of the 5
+  near misses (Unity lights, an Aseprite export, a logo, API tests, choosing an engine)
+  triggered a game skill. A small sample; the other three skills weren't tested.
+- **Graders ship with the cases:** where a script decided a verdict, it sits in the case's
+  `check/` folder with a README.
 
 Link them into `~/.claude/skills/` to use them everywhere:
 
@@ -145,7 +155,12 @@ Known limits:
   stone to dark earth.
 - **Lights have no occlusion:** a light reaches everything within its radius, walls included.
 - **No recovery from a lost WebGL context.**
-- **Art built with the skills still loses two blind look comparisons** (a goblin, a lit
-  room) to plainer art built without them. The goblin lost on identity: a dull colour and
-  small ears. The room lost because its fire didn't make a strong pool of light. The skills
-  carry those lessons, but no later round has tested them.
+- **`find-crops` keeps the shadow of a pale item that has no outline** when the shadow
+  touches it. It lists that region as kept, so crop it by hand.
+- **Skill-built rooms light weakly.** The round-5 room won its blind comparison on
+  readability, but its fire made a faint pool: to keep walls readable it raised ambient light
+  and kept the lantern on, and the pool ratio fell to 1.36 (the bar is 1.5). Readable walls
+  and a strong pool of light pull against each other until lights cast shadows (occlusion,
+  not built yet).
+- **The skill-built goblin is a spearman first and a goblin second:** thin ears, no fangs.
+  It won on silhouette, the spear and the walk, not on identity.

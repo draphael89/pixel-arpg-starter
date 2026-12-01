@@ -7,7 +7,15 @@
 // This palette is a placeholder for the art bible: replace the hex values (keep the ramp
 // names or update the painters) once the locked references set the real colours.
 
-/** @type {Record<string, number[]>} each ramp runs dark -> light */
+/**
+ * Each ramp runs dark -> light.
+ * Firelit stone snaps to the earth ramp for about half its pixels. A blind A/B tried a
+ * warm-grey ramp between them (0x4f433b, 0x6a5b4e, 0x887865: earth at half chroma) on seeds
+ * 7, 21 and 42, both orders: one judge preferred it as "reads as stone", one preferred the
+ * current ramps as "more firelit", and a judge from another model family saw no difference.
+ * No win, so the ramps stayed as they are.
+ * @type {Record<string, number[]>}
+ */
 export const RAMPS = {
   void:   [0x0b0a10],
   stone:  [0x1f1e2b, 0x2c2b3c, 0x3b3b50, 0x4f5266, 0x6a7080, 0x8e95a0, 0xb9bec4],
@@ -68,8 +76,8 @@ const MAX_DITHER_DIST = 0.22;
  *    cleanly, and only those near the midpoint between two entries dither.
  *  - Blind side-by-sides of the same frames preferred 0.35 over 0.12 and 0.25 (high
  *    confidence), then 0.45 over 0.35 (medium). Dither on lit floors read as grit, and on
- *    the player's cloak as dirt. At 0.45 the seed-7 frame has 4% isolated pixels; at 0.12
- *    it had 38%. Set by ?deadzone=.
+ *    the player's cloak as dirt. At 0.45 the seed-7 frame has 4% isolated pixels; before
+ *    this and three other look changes it had 38%. Set by ?deadzone=.
  */
 
 /** 4x4 Bayer thresholds in (0, 1) */

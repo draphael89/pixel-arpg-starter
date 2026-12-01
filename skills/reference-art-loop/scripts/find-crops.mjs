@@ -3,14 +3,18 @@
 // rectangles to paste into refRect. Also writes an annotated copy with numbered boxes.
 //
 //   node find-crops.mjs sheet.png [--out annotated.png] [--tol 24] [--merge 4] [--min 80] [--pad 0]
-//                                 [--shadows drop|keep] [--bg #d4d4d4]
+//                                 [--shadows drop|all|keep] [--bg #d4d4d4]
 //
 //   --tol      how different from the background a pixel must be to count as art (max channel diff)
 //   --merge    gap in pixels to bridge (gaps up to 2x this close), so a flame floating above its bowl
 //              stays one item; too large and neighbouring items fuse (check the annotated copy)
-//   --shadows  drop (default): soft contact shadows, i.e. pixels that are a uniformly darkened copy
-//              of the background, are not art, so they neither stretch boxes nor join neighbours;
-//              keep: count them (use if a pale, neutral-grey item loses its edges)
+//   --shadows  drop (default): soft contact shadows are not art, so they neither stretch boxes nor
+//              join neighbours. A shadow is a region that is a uniformly darkened copy of the
+//              background AND touches an object that casts it AND does not enclose any of that
+//              object's details. So a pale neutral-grey item (stone, steel, bone) stays art when it
+//              stands alone, holds details, or is mostly ringed by an outline.
+//              all: drop every uniformly darkened region (the old rule; loses pale grey items)
+//              keep: count shadows as art (boxes then include them)
 //   --min    smallest item area to keep (drops specks and noise)
 //   --pad    padding added around each box (default 0: a tight box, which is what refRect wants)
 //   --bg     background colour; default: the most common colour along the image border
@@ -26,9 +30,10 @@ const args = process.argv.slice(2);
 const VALUED = new Set(['--out', '--tol', '--merge', '--min', '--pad', '--shadows', '--bg']);
 const file = args.find((a, i) => !a.startsWith('--') && !VALUED.has(args[i - 1]));
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-if (!file) { console.error('usage: node find-crops.mjs sheet.png [--out annotated.png] [--tol 24] [--merge 4] [--min 80] [--pad 0] [--shadows drop|keep] [--bg #rrggbb]'); process.exit(2); }
+if (!file) { console.error('usage: node find-crops.mjs sheet.png [--out annotated.png] [--tol 24] [--merge 4] [--min 80] [--pad 0] [--shadows drop|all|keep] [--bg #rrggbb]'); process.exit(2); }
 const TOL = Number(opt('--tol', 24)), MERGE = Number(opt('--merge', 4)), MIN = Number(opt('--min', 80)), PAD = Number(opt('--pad', 0));
-const DROP_SHADOWS = opt('--shadows', 'drop') !== 'keep';
+const SHADOWS = opt('--shadows', 'drop');
+if (!['drop', 'all', 'keep'].includes(SHADOWS)) { console.error('--shadows takes drop, all or keep'); process.exit(2); }
 const OUT = opt('--out', file.replace(/\.png$/i, '') + '.crops.png');
 
 const { w, h, rgba } = decodePng(readFileSync(file));
@@ -45,21 +50,112 @@ else {
   bg = [((k >> 10) & 31) * 8 + 4, ((k >> 5) & 31) * 8 + 4, (k & 31) * 8 + 4];
 }
 
-// art mask. A soft contact shadow is the background darkened evenly in all three channels
-// (same hue, lower value); art differs in hue, or is much darker (outlines), or lighter.
-let shadowPx = 0;
-const mask = new Uint8Array(w * h);
-for (let i = 0; i < w * h; i++) {
-  const o = i * 4;
-  if (rgba[o + 3] < 32) continue;
-  if (Math.max(Math.abs(rgba[o] - bg[0]), Math.abs(rgba[o + 1] - bg[1]), Math.abs(rgba[o + 2] - bg[2])) <= TOL) continue;
-  if (DROP_SHADOWS) {
-    const r0 = rgba[o] / Math.max(1, bg[0]), r1 = rgba[o + 1] / Math.max(1, bg[1]), r2 = rgba[o + 2] / Math.max(1, bg[2]);
-    const m = (r0 + r1 + r2) / 3, spread = Math.max(Math.abs(r0 - m), Math.abs(r1 - m), Math.abs(r2 - m));
-    if (m >= 0.6 && m < 0.97 && spread <= 0.04) { shadowPx++; continue; }
+// art mask. Each pixel is background (within --tol of it), a shadow candidate (the background
+// darkened evenly in all three channels: same hue, lower value) or art (differs in hue, or is
+// much darker, like outlines, or lighter).
+const N = w * h, BG = 0, CAND = 1, ART = 2;
+// the darkest a shadow gets, as a fraction of the background (model shadows reach about 0.55);
+// darker neutral pixels (outlines, eyes) are always art
+const SHADOW_DARKEST = 0.45;
+const cls = new Uint8Array(N);
+const isBg = (o) => rgba[o + 3] < 32 || Math.max(Math.abs(rgba[o] - bg[0]), Math.abs(rgba[o + 1] - bg[1]), Math.abs(rgba[o + 2] - bg[2])) <= TOL;
+for (let i = 0; i < N; i++) {
+  if (isBg(i * 4)) { cls[i] = BG; continue; }
+  // judge hue on the 3x3 average of the non-background pixels around this one, so pixel noise
+  // does not speckle a pale item or a shadow into art, and edges never blend with the background
+  const x = i % w, y = (i / w) | 0; let r = 0, g = 0, b = 0, n = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+    const o = (ny * w + nx) * 4; if (isBg(o)) continue;
+    r += rgba[o]; g += rgba[o + 1]; b += rgba[o + 2]; n++;
   }
-  mask[i] = 1;
+  const r0 = r / n / Math.max(1, bg[0]), r1 = g / n / Math.max(1, bg[1]), r2 = b / n / Math.max(1, bg[2]);
+  const m = (r0 + r1 + r2) / 3, spread = Math.max(Math.abs(r0 - m), Math.abs(r1 - m), Math.abs(r2 - m));
+  cls[i] = m >= SHADOW_DARKEST && m < 0.97 && spread <= 0.04 ? CAND : ART;
 }
+
+/** 8-connected labels of the pixels where keep(i) holds; returns { lab, size } */
+function components(keep) {
+  const lab = new Int32Array(N).fill(-1), size = [], st = new Int32Array(N);
+  for (let s = 0; s < N; s++) {
+    if (lab[s] >= 0 || !keep(s)) continue;
+    const id = size.length; let n = 0, top = 0; st[top++] = s; lab[s] = id;
+    while (top) {
+      const i = st[--top], x = i % w, y = (i / w) | 0; n++;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && lab[j] < 0 && keep(j)) { lab[j] = id; st[top++] = j; }
+      }
+    }
+    size.push(n);
+  }
+  return { lab, size };
+}
+
+// Decide each grey region. Real art nearby counts only in clumps of DETAIL+ pixels, so noise
+// specks inside a shadow neither cast it nor count as details it encloses.
+const DETAIL = 12;
+let shadowPx = 0, greyKept = [];
+if (SHADOWS !== 'keep') {
+  const art = components((i) => cls[i] === ART), cand = components((i) => cls[i] === CAND);
+  const nc = cand.size.length;
+  const caster = new Uint8Array(nc), edge = new Int32Array(nc), edgeOnArt = new Int32Array(nc);
+  // which grey region (or -2 for background / the image edge) surrounds each art clump; -3 if several
+  const around = new Int32Array(art.size.length).fill(-1);
+  const meet = (a, v) => { around[a] = around[a] === -1 || around[a] === v ? v : -3; };
+  for (let i = 0; i < N; i++) {
+    const x = i % w, y = (i / w) | 0;
+    if (cls[i] === ART) {
+      if (art.size[art.lab[i]] < DETAIL) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) { meet(art.lab[i], -2); continue; }
+        const j = ny * w + nx;
+        if (cls[j] === CAND) meet(art.lab[i], cand.lab[j]); else if (cls[j] === BG) meet(art.lab[i], -2);
+      }
+    } else if (cls[i] === CAND) {
+      const c = cand.lab[i]; let onEdge = false, onArt = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) { onEdge = true; continue; }
+        const j = ny * w + nx;
+        if (cls[j] === CAND) continue;
+        onEdge = true;
+        if (cls[j] === ART && art.size[art.lab[j]] >= DETAIL) { onArt = true; caster[c] = 1; }
+      }
+      if (onEdge) { edge[c]++; if (onArt) edgeOnArt[c]++; }
+    }
+  }
+  const encloses = new Uint8Array(nc);
+  around.forEach((v) => { if (v >= 0) encloses[v] = 1; });
+  const isShadow = new Uint8Array(nc);
+  // shadow: cast by something, encloses none of its details, not mostly ringed by an outline.
+  // A small grey speck with nothing casting it is noise, so it counts as background too.
+  for (let c = 0; c < nc; c++) isShadow[c] = SHADOWS === 'all' || (caster[c] && !encloses[c] && edgeOnArt[c] < 0.6 * edge[c]) || (!caster[c] && cand.size[c] < MIN) ? 1 : 0;
+  const box = new Map();
+  for (let i = 0; i < N; i++) {
+    if (cls[i] !== CAND) continue;
+    const c = cand.lab[i];
+    if (isShadow[c]) { cls[i] = BG; shadowPx++; continue; }
+    cls[i] = ART;
+    if (cand.size[c] >= MIN) { const x = i % w, y = (i / w) | 0, b = box.get(c) ?? { x0: x, y0: y, x1: x, y1: y }; b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y); box.set(c, b); }
+  }
+  greyKept = [...box.values()];
+  // noise leaves specks inside shadows (a pixel whose channels drift apart reads as art); without
+  // this, bridging gaps glues them to the item and stretches its box
+  const near = new Uint8Array(art.size.length);
+  for (let i = 0; i < N; i++) {
+    if (cls[i] !== ART || art.lab[i] < 0 || art.size[art.lab[i]] >= DETAIL) continue;
+    const x = i % w, y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < w && ny < h && cand.lab[ny * w + nx] >= 0 && isShadow[cand.lab[ny * w + nx]]) near[art.lab[i]] = 1;
+    }
+  }
+  for (let i = 0; i < N; i++) if (cls[i] === ART && art.lab[i] >= 0 && near[art.lab[i]]) cls[i] = BG;
+} else for (let i = 0; i < N; i++) if (cls[i] === CAND) cls[i] = ART;
+const mask = new Uint8Array(N);
+for (let i = 0; i < N; i++) mask[i] = cls[i] === ART ? 1 : 0;
 
 // bridge small gaps: dilate by MERGE (separable box), then label connected regions
 const dil = new Uint8Array(w * h), tmp = new Uint8Array(w * h);
@@ -115,6 +211,7 @@ items.forEach((it, i) => {
 writeFileSync(OUT, encodePng(w, h, img.rgba));
 
 console.log(`${file}: ${w}x${h}, background #${bg.map((v) => v.toString(16).padStart(2, '0')).join('')}, ${items.length} item(s)${shadowPx ? `, ${shadowPx} shadow pixels ignored` : ''}`);
+if (greyKept.length && SHADOWS === 'drop') console.log(`kept ${greyKept.length} grey region(s) as art (a pale item, not a shadow: alone, holding details or outlined): ${greyKept.map((b) => `[${b.x0}, ${b.y0}, ${b.x1 - b.x0 + 1}, ${b.y1 - b.y0 + 1}]`).join(' ')}; if one is really a shadow, try --shadows all`);
 items.forEach((it, i) => console.log(`#${String(i + 1).padEnd(3)} x=${it.x} y=${it.y} w=${it.w} h=${it.h}   refRect: [${it.x}, ${it.y}, ${it.w}, ${it.h}]`));
 console.log(`annotated: ${OUT}`);
 if (!items.length) console.log('no items found: check --bg / --tol, or the background is not flat');

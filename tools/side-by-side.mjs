@@ -10,7 +10,9 @@
 // --diff adds a DIFF panel and prints two numbers that make "does it match?" checkable:
 //   silhouette IoU  overlap of the piece's covered pixels with the reference's non-background
 //                   pixels, both at the piece's size (1.0 = same shape)
-//   colour diff     mean colour distance over pixels both cover (0% = identical colours)
+//   colour ΔE       mean OKLab distance over pixels both cover (0 = identical; about 0.02 is
+//                   the smallest step people notice, 0.1 a clearly different shade), and the
+//                   share of those pixels past 0.1
 // The panel shows magenta where the colours differ and cyan or yellow where only one side
 // has a pixel. Read the numbers as a trend between iterations, not as a pass mark: a
 // reference drawn with soft shading will never reach zero.
@@ -18,6 +20,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { decodePng, encodePng } from './png.mjs';
 import { Img, textWidth } from './image.mjs';
+
+/** sRGB bytes to OKLab (Björn Ottosson), so colour distance tracks what people see */
+function oklab(r8, g8, b8) {
+  const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const r = lin(r8), g = lin(g8), b = lin(b8);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
 
 const args = process.argv.slice(2);
 const all = (k) => args.flatMap((a, i) => (a === k ? [args[i + 1]] : []));
@@ -60,7 +72,7 @@ if (DIFF) {
   for (let y = ry; y < ry + rh; y++) { add(rx, y); add(rx + rw - 1, y); }
   const k = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
   const bg = [((k >> 10) & 31) * 8 + 4, ((k >> 5) & 31) * 8 + 4, (k & 31) * 8 + 4];
-  let inter = 0, uni = 0, dsum = 0, dn = 0;
+  let inter = 0, uni = 0, dsum = 0, dn = 0, dfar = 0;
   diffRgba = new Uint8Array(p.w * p.h * 4);
   for (let i = 0; i < p.w * p.h; i++) {
     const o = i * 4, inPiece = p.rgba[o + 3] > 127;
@@ -68,14 +80,15 @@ if (DIFF) {
     if (inPiece || inRef) uni++;
     if (inPiece && inRef) {
       inter++;
-      const d = Math.hypot(p.rgba[o] - small.rgba[o], p.rgba[o + 1] - small.rgba[o + 1], p.rgba[o + 2] - small.rgba[o + 2]) / 441.7;
-      dsum += d; dn++;
-      const v = Math.round(40 + 215 * Math.min(1, d * 2.5));
+      const a = oklab(p.rgba[o], p.rgba[o + 1], p.rgba[o + 2]), b = oklab(small.rgba[o], small.rgba[o + 1], small.rgba[o + 2]);
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      dsum += d; dn++; if (d > 0.1) dfar++;
+      const v = Math.round(40 + 215 * Math.min(1, d / 0.2));
       diffRgba.set([v, 0, v, 255], o);
     } else if (inPiece) diffRgba.set([0, 200, 220, 255], o);       // piece only: cyan
     else if (inRef) diffRgba.set([230, 200, 0, 255], o);           // reference only: yellow
   }
-  metrics = { iou: uni ? inter / uni : 0, colour: dn ? dsum / dn : 0 };
+  metrics = { iou: uni ? inter / uni : 0, colour: dn ? dsum / dn : 0, far: dn ? dfar / dn : 0 };
 }
 
 for (let c = 0; c < cols; c++) {
@@ -90,4 +103,4 @@ if (metrics) out.text(`SILHOUETTE IOU ${metrics.iou.toFixed(2)}   COLOUR DIFF ${
 const file = one('--out', 'compare.png');
 writeFileSync(file, encodePng(out.w, out.h, out.rgba));
 console.log(`wrote ${file} (${out.w}x${out.h}, piece x${S}, ref crop [${rect.join(', ')}])`);
-if (metrics) console.log(`silhouette IoU ${metrics.iou.toFixed(3)}, colour diff ${(metrics.colour * 100).toFixed(1)}% (vs ${pieces[0].split('/').pop()})`);
+if (metrics) console.log(`silhouette IoU ${metrics.iou.toFixed(3)}, colour ΔE ${metrics.colour.toFixed(3)} mean, ${Math.round(metrics.far * 100)}% of shared pixels past 0.1 (vs ${pieces[0].split('/').pop()})`);

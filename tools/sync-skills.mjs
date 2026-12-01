@@ -42,6 +42,8 @@ const COPIES = [
   ['src/engine/palette.js', `${LIGHT}/palette.js`],
   ['src/engine/renderer.js', `${LIGHT}/renderer.js`],
   ['tools/frame-stats.mjs', `${S}/pixel-lighting-pipeline/scripts/frame-stats.mjs`],
+  ['tools/blind-ab.mjs', `${S}/pixel-lighting-pipeline/scripts/blind-ab.mjs`],
+  ['tools/image.mjs', `${S}/pixel-lighting-pipeline/scripts/image.mjs`],
   ['tools/png.mjs', `${S}/pixel-lighting-pipeline/scripts/png.mjs`],
   ['src/engine/loop.js', `${HARN}/assets/loop.js`],
   ['src/engine/input.js', `${HARN}/assets/input.js`],
@@ -63,7 +65,12 @@ const COPIES = [
   ['tools/image.mjs', `${REF}/image.mjs`],
   ['tools/find-crops.mjs', `${REF}/find-crops.mjs`],
   ['tools/side-by-side.mjs', `${REF}/side-by-side.mjs`],
+  ['tools/blind-ab.mjs', `${REF}/blind-ab.mjs`],
   ['tools/live-check.mjs', `${DEPLOY}/live-check.mjs`],
+  // helpers copied into eval graders, so a case's check/ folder runs on its own
+  ['tools/png.mjs', `${S}/reference-art-loop/evals/crop-and-compare-props/check/png.mjs`],
+  ['tools/png.mjs', `${S}/procedural-pixel-game/evals/build-lit-room-from-skills/check/png.mjs`],
+  ['tools/serve.mjs', `${S}/procedural-pixel-game/evals/build-lit-room-from-skills/check/serve.mjs`],
 ];
 /** generated files with no single source */
 const GENERATED = {

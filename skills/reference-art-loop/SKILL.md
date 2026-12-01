@@ -22,8 +22,75 @@ the `tools/` folder of https://github.com/draphael89/pixel-arpg-starter:
 | Script | What it does |
 |---|---|
 | `scripts/find-crops.mjs` | Finds every item on a flat-background sheet. Prints `refRect`s in reading order and writes an annotated copy with numbered boxes. |
-| `scripts/side-by-side.mjs` | Puts a reference crop beside one or more PNG renders of the piece, at the same display size, with labels. `--diff` adds a difference panel and prints silhouette IoU and colour difference. |
-| `scripts/png.mjs`, `scripts/image.mjs` | A dependency-free PNG reader and writer, and a small image-composing kit with a bitmap font, used by both scripts above. |
+| `scripts/side-by-side.mjs` | Puts a reference crop beside one or more PNG renders of the piece, at the same display size, with labels. `--diff` adds a difference panel and prints silhouette IoU and colour difference (OKLab ΔE). |
+| `scripts/blind-ab.mjs` | Sets up a blind A/B: each pair of images in both left/right orders under random names, on one background at one scale, with a key you keep; `score` tallies a judge's answers and flags pairs whose two orders disagree. |
+| `scripts/png.mjs`, `scripts/image.mjs` | A dependency-free PNG reader and writer, and a small image-composing kit with a bitmap font, used by the scripts above. |
+
+## The locked practice: compare like with like
+
+A comparison is only as good as its match-up. A render judged against the wrong view, the
+wrong moment or the wrong scale gives a verdict about the mismatch, not about the art.
+Changes made from it don't converge.
+
+**Symptom.** The side-by-side keeps saying "doesn't match", and changes don't converge. Or
+the IoU is low for no visible reason. Or every piece matches its crop, but the frame still
+loses to plainer art.
+
+**The cheapest observation.** Open the comparison image and ask four questions before you
+judge the art:
+1. **Facing:** does the crop show the same facing as the render? A turnaround crop that
+   holds all five views compares one facing against five.
+2. **Phase:** does it show the same moment? A walk frame against a standing pose, or a lit
+   flame against an unlit one.
+3. **Anchor and scale:** do the feet (the piece's `anchor`) sit at the same place in both,
+   at the same scale? A tight box around a raised spear is taller than one around a lowered
+   spear, so the figure inside it shrinks.
+4. **Level:** for a room, is there a target for the whole frame at all, or only crops of
+   its parts?
+
+**The correction depends on the answer.**
+- **Wrong facing:** crop each view of the turnaround separately, and compare each facing's
+  render with its own view. Mirrored facings (5, 6, 7 mirror 3, 2, 1) compare against the
+  mirrored view.
+- **Wrong phase:** ask for a phase strip (one facing, the walk's contact and passing poses on
+  one baseline), and crop each phase. Compare walk frame 0 with the contact pose, frame 1
+  with the passing pose, and so on.
+- **Anchor or scale off:** keep each crop tight, as `find-crops` makes it, and note beside
+  it where the feet touch the ground (the anchor). Check in the side-by-side that the
+  figure is the same height in both and the feet line up, before judging anything else.
+  When a held item stretches one crop's box, the figure inside it shrinks. Judge that facing
+  by eye at the anchor, and don't trust its IoU.
+- **No scene target:** make the lit mood shot the room's target. Capture a real final frame
+  (`game-agent-harness`) at the same framing, and compare the two whole. Judge composition
+  first: how much of the frame the room fills, where the brightest area is, how dark the
+  corners are, and what reads first. Then judge the pieces.
+
+In the starter, `refRect` can be a function of the piece's params, so each facing or frame
+names its own crop. The hero uses `(p) => [p.facing * 64, 0, 64, 128]`: one cell per facing
+of its turnaround. It once used one rect, `[0, 0, 512, 128]`, for all eight facings, which
+is the mistake this practice fixes. `refRectFor(def, params)` in `registry.js` resolves the
+crop, and `tools/sheets.mjs` uses it per variant. For a single comparison, run
+`side-by-side.mjs` once per facing or phase, with that crop as `--rect` and that render as
+`--piece`. Keep the anchor point of each crop in the piece's `notes`.
+
+**Why rooms need their own target.** Twice, in blind rounds, a test room built with these
+skills lost to a plainer room.
+- One judge called the round-3 room "small inside wide dark margins".
+- The round-4 judge said its "brazier barely changes the floor colour".
+- In the starter's own opening frame at seed 7, the background colour fills 78.9% of the
+  frame.
+
+None of these faults shows in a crop of a floor tile or a brazier. Only a whole-frame
+comparison catches them.
+
+**The failure its eval must catch.**
+- An agent that compares a character's eight facings against one multi-view crop.
+- An agent that compares walk frames against a standing pose.
+- An agent that declares a room done because each piece matches its crop, with no
+  whole-frame comparison against a scene target.
+
+A good case gives a turnaround sheet and a mood shot, and checks for per-facing crops with a
+common anchor and a captured frame compared against the mood shot.
 
 ## 1. Write the prompts
 
@@ -52,9 +119,12 @@ one, not referenced. What makes a reference sheet usable:
 Plan the sheets like this:
 - **One sheet per category:** tiles, props, creatures.
 - **One turnaround per character, in five views:** front, front three-quarter, side, back
-  three-quarter, back. In an 8-facing system, facings 5, 6, 7 mirror 3, 2, 1.
-- **An optional lit mood shot:** an in-game-style screenshot that sets the target for the
-  final lit frame.
+  three-quarter, back. In an 8-facing system, facings 5, 6, 7 mirror 3, 2, 1. Each view gets
+  its own crop (see the locked practice).
+- **A walk phase strip per character:** one facing, showing contact and passing poses on one
+  baseline, so walk frames have a pose to match.
+- **A lit mood shot per room type:** an in-game-style screenshot at the game's framing. It is
+  the composition target for the whole frame, so rooms need one.
 - **Optional image-to-video clips** for walk cycles and flames. These are for timing only;
   never trace them.
 
@@ -103,13 +173,19 @@ before trusting the numbers:**
 - if two items fused into one box, lower `--merge`;
 - if texture from the background showed up as items, raise `--tol` or pass `--bg`;
 - **soft contact shadows** (background darkened evenly in all channels) are dropped by
-  default, so they neither stretch boxes downward nor join neighbouring items. If a pale,
-  neutral-grey item loses its edges, pass `--shadows keep`.
+  default, so they neither stretch boxes downward nor join neighbouring items. A grey region
+  counts as a shadow only if it touches an item that casts it, encloses none of that item's
+  details and is not mostly ringed by an outline, so a pale neutral-grey item (stone, steel,
+  bone) stays in. The script lists every grey region it kept as art. If one of those is
+  really a shadow, pass `--shadows all`; to count every shadow as art, `--shadows keep`.
+- **one known miss:** a pale item with no outline whose own shadow touches it keeps the shadow
+  in its box (the script lists it among the kept grey regions). Crop that one by hand.
 
-Defaults were checked on a synthetic sheet made to look like model output: uneven noisy
-background, soft edges, shadows, a floating flame and two items 12 px apart. All seven
-items were found with IoU of at least 0.96. No real model-generated sheet has been tested
-yet, so treat the annotated copy as the authority.
+Defaults were checked on two synthetic sheets made to look like model output (uneven noisy
+background, soft edges, shadows, a floating flame, items 12 px apart): all seven items on
+each were found with IoU of at least 0.97. A third fixture holds the shadow cases, pale items
+included, and the starter's `tools/check.mjs` runs it. No real model-generated sheet has been
+tested yet, so treat the annotated copy as the authority.
 
 Paste each `refRect` into its piece, along with `notes` saying what must match (silhouette,
 proportions, where the light catches).
@@ -129,13 +205,15 @@ Add `--diff` to get two numbers next to the picture:
 - **Silhouette IoU** is how much the piece's shape overlaps the reference's shape at the
   piece's size (1.0 = same shape). Each piece is first trimmed to its covered pixels, to
   match find-crops' tight boxes, so empty canvas margins don't count against it.
-- **Colour difference** is the mean colour distance where both have pixels.
+- **Colour ΔE** is the mean OKLab distance where both have pixels (about 0.02 is the smallest
+  step people notice, 0.1 a clearly different shade), with the share of those pixels past 0.1.
 
 Use them as a floor and a trend, not a verdict:
 - IoU of at least 0.85, or rising pass over pass, means the shape is converging (the build
   order in `procedural-pixel-game` uses exactly that as a machine gate);
-- colour difference only trends: a softly shaded reference never reaches 0%;
-- a high IoU says nothing about whether the details read, so the blind eye gate decides.
+- colour ΔE only trends: a softly shaded reference never reaches 0;
+- a high IoU says nothing about whether the details read, so a blind look decides
+  (`scripts/blind-ab.mjs` sets one up).
 
 Then **look at the image.** Judge, in this order:
 1. **Silhouette and proportions:** squint at both.
@@ -154,4 +232,8 @@ If the project has a gallery page or a contact-sheet tool (the starter has
 
 A piece that matches under flat light can still fail under a brazier. Capture real frames
 (`game-agent-harness`) and check the final frame plus the lit, normal and emissive views
-against the mood shot. Check every facing for characters.
+against the mood shot. Judge the whole frame's composition against it before the pieces.
+Check every facing for characters, each against its own view.
+
+When the question is which of two versions looks better, not whether one matches its
+reference, decide with a blind A/B. `pixel-lighting-pipeline` has the method.

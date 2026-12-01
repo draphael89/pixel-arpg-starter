@@ -41,6 +41,10 @@ new version gets a new name. `refs/fixtures/` holds only the pipeline test card.
 
 Find the crops with `node tools/find-crops.mjs refs/locked/<sheet>.png`. It prints tight boxes
 in reading order and writes an annotated copy; check the numbered boxes before trusting them.
+Soft contact shadows are left out. A pale grey item (stone, steel, bone) stays in when it stands
+alone, holds details or has an outline; the tool lists the grey regions it kept. One known miss:
+a pale item with no outline whose shadow touches it keeps the shadow in its box, so crop that one
+by hand (`refs/fixtures/crop-cases.png` shows each case, and `tools/check.mjs` runs them).
 
 In the piece's `registerArt({...})`:
 - `ref`: the sheet's path from the repo root.
@@ -70,8 +74,9 @@ Then open `out/sheets/dungeon.brazier.png`. **REF** and **SNAPPED** sit side by 
 same size; the other columns show what the lighting sees.
 
 For a single piece with numbers, `node tools/side-by-side.mjs --ref <sheet> --rect x,y,w,h
---piece <render.png> --diff` adds a difference panel, silhouette IoU and colour difference.
-Watch them trend between iterations rather than chasing zero.
+--piece <render.png> --diff` adds a difference panel, silhouette IoU and the colour
+difference in OKLab ΔE (about 0.02 is the smallest step people notice). Watch them trend
+between iterations rather than chasing zero.
 
 The gallery page (`gallery.html`) shows the same comparison live. Its onion mode lays the
 snapped piece over the reference crop.
@@ -105,9 +110,13 @@ Lighting and dither settings change every piece at once, so judge them on whole 
    `node tools/capture.mjs --seed 7 --views final --query "deadzone=0.35" --out out/try`.
 3. Run `node tools/frame-stats.mjs` on both to see what changed: isolated pixels, dithered
    checker, warm share and the light pool. These describe the change; they don't decide it.
-4. Decide with a blind A/B: give a fresh agent (or a vision model) the two versions as
-   unlabelled A and B, labels assigned at random, and ask which makes the better screenshot
-   and why. Change one setting per comparison.
+4. Decide with a blind A/B, one setting per comparison:
+   `node tools/blind-ab.mjs make --a out/base/game-seed7-final.png --b out/try/game-seed7-final.png --out out/ab`
+   shows each pair in both left/right orders under random names, on one background at one
+   scale. Give a fresh agent (or a vision model) the images and one question, collect
+   `{"<file>": "left" | "right" | "same"}`, then `node tools/blind-ab.mjs score out/ab/key.json
+   answers.json`. Count a win only when both orders agree, and prefer two judges from
+   different model families.
 
 The starter's defaults were chosen this way: dither, tone and falloff in
 `src/engine/palette.js`, light strength in the art's light definitions (the brazier's

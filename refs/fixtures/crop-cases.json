@@ -1,0 +1,84 @@
+[
+ {
+  "name": "A coloured + shadow",
+  "rect": [
+   50,
+   120,
+   40,
+   80
+  ]
+ },
+ {
+  "name": "B pale alone",
+  "rect": [
+   150,
+   120,
+   40,
+   80
+  ]
+ },
+ {
+  "name": "C pale outlined + shadow",
+  "rect": [
+   250,
+   120,
+   40,
+   80
+  ]
+ },
+ {
+  "name": "D pale body + details + shadow",
+  "rect": [
+   350,
+   120,
+   40,
+   80
+  ],
+  "limit": true
+ },
+ {
+  "name": "E1 left of pair",
+  "rect": [
+   455,
+   130,
+   30,
+   70
+  ]
+ },
+ {
+  "name": "E2 right of pair",
+  "rect": [
+   515,
+   130,
+   30,
+   70
+  ]
+ },
+ {
+  "name": "F faint shadow",
+  "rect": [
+   630,
+   120,
+   40,
+   80
+  ]
+ },
+ {
+  "name": "G pale soft edge",
+  "rect": [
+   749,
+   119,
+   42,
+   82
+  ]
+ },
+ {
+  "name": "H pale outlined alone",
+  "rect": [
+   850,
+   120,
+   40,
+   80
+  ]
+ }
+]

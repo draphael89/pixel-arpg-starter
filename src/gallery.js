@@ -1,7 +1,7 @@
 // The reference-compare page. Same bake and preview code as tools/sheets.mjs, drawn
 // into canvases: reference crop beside the snapped, lit and per-channel renders.
 
-import { artIds, getArt, bakeArt } from './art/index.js';
+import { artIds, getArt, bakeArt, refRectFor } from './art/index.js';
 import { renderPreview, PREVIEW_MODES } from './art/preview.js';
 
 const list = document.getElementById('list');
@@ -71,7 +71,7 @@ async function render() {
     const meta = document.createElement('p'); meta.className = 'meta';
     const refState = document.createElement('span');
     refState.className = def.ref ? (img ? 'ok' : 'warn') : 'warn';
-    refState.textContent = def.ref ? `${img ? 'ref' : 'missing ref'} ${def.ref}${def.refRect ? ` [${def.refRect.join(', ')}]` : ''}` : 'no reference declared';
+    refState.textContent = def.ref ? `${img ? 'ref' : 'missing ref'} ${def.ref}${typeof def.refRect === 'function' ? ' [a cell per variant]' : def.refRect ? ` [${def.refRect.join(', ')}]` : ''}` : 'no reference declared';
     meta.append(`${def.kind} · ${pw}×${ph} · ×${S} · `, refState);
     const notes = document.createElement('p'); notes.className = 'notes'; notes.textContent = def.notes ?? '';
     sec.append(h2, meta, notes);
@@ -82,7 +82,7 @@ async function render() {
       label.textContent = Object.entries(v).map(([k, x]) => `${k}=${x}`).join(' ') || 'default';
       row.append(label);
       const snapped = pixelCanvas(buf, 'snapped', S);
-      if (img) row.append(cell('ref', refCanvas(img, def.refRect, pw * S, ph * S, $mode.value === 'onion' ? snapped : null), 'ref'));
+      if (img) row.append(cell('ref', refCanvas(img, refRectFor(def, v), pw * S, ph * S, $mode.value === 'onion' ? snapped : null), 'ref'));
       else {
         const m = document.createElement('div'); m.className = 'missing';
         m.style.width = `${pw * S}px`; m.style.height = `${ph * S}px`;

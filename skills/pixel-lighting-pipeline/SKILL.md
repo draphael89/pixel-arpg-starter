@@ -14,7 +14,72 @@ them.
 `assets/palette.js` holds the lookup table it reads. Copy both, or read them before writing
 your own. `scripts/frame-stats.mjs` prints numbers to track while tuning a captured frame
 (colours, isolated pixels, dithered checker, warm share, the light pool around the largest
-flame in view).
+flame in view), and `scripts/blind-ab.mjs` sets up the blind comparisons that decide them.
+
+## The locked practice: decide look settings by blind A/B, one variable at a time
+
+The dead zone, tone curve, falloff, light strength, radius and ambient each change every
+pixel at once. They also trade against each other: a stronger light needs a different dead
+zone, and a smaller radius changes where the dither falls. Your own eye has seen every
+intermediate version, so it can't judge these. Numbers describe a change but don't say
+whether it looks better.
+
+**Symptom.** A frame looks wrong in a way a setting could fix: gritty lit floors, a cold or
+grey cast, a fire that doesn't light the room, light spread evenly to the corners. Or you
+made a change and it looks better to you.
+
+**The cheapest observation.** Capture the same frame in the `final`, `lit` and `light`
+debug views (table below) and compare them. Each comparison points at one group of settings:
+- `final` noisy where `lit` is smooth: the snap is the cause (dead zone, dither partner,
+  ramp steps);
+- `light` the right shape, but drifting toward grey where it is brightest: the tone curve
+  is the cause (the `light` view includes the shoulder);
+- `light` the wrong shape or strength: the light itself is the cause (intensity, radius,
+  falloff, height, ambient).
+
+**The correction.** Change one setting in that group, and let a blind judge decide:
+1. Put the candidate behind a URL option, so the current setting stays the default. The
+   starter reads `?deadzone=`, `?tone=`, `?falloff=`, `?lightgain=` and `?lightradius=`.
+2. Capture the same seeds and the same script both ways, for example with the harness's
+   `capture.mjs`: `--seed 7 --views final --query "deadzone=0.35" --out out/try`.
+3. Run `scripts/frame-stats.mjs` on both, to see what changed: isolated pixels, dithered
+   checker, warm share, and the light pool around the flame.
+4. Give a fresh judge (an agent that hasn't seen your work, or a vision model) the two frames
+   as unlabelled A and B, with the labels assigned at random. Ask which makes the better
+   screenshot, and why. Show both orders if you can. For a decision that sets a default,
+   add a second judge from another model family. `scripts/blind-ab.mjs make --a base.png
+   --b try.png --out ab` makes the random names, both orders and a key file you keep;
+   `scripts/blind-ab.mjs score ab/key.json answers.json` tallies the answers and flags a
+   judge who followed the side instead of the image. Keep the key outside the folder you
+   hand the judge.
+5. Write the verdict and its confidence beside the setting, in a comment: what was
+   compared, on which frames, who judged, which won, and how confident the judge was.
+   The next person can then tell a high-confidence call from a coin toss.
+
+Change one setting per comparison. Two at once tells you which pair won, not which change
+helped. Settings also trade off, so re-measure what you didn't mean to change. The clearest case:
+raising ambient light to make dark walls readable flattens the fire's pool. A test room that
+raised ambient 1.4× and kept the player's lantern on won its blind comparison on readability,
+but its pool ratio fell to 1.36, below the 1.5 bar a stronger-lit room had passed. If walls
+vanish in the dark, try a lighter wall-top step in the albedo before raising ambient. A verdict holds for the frames, palette and art it was made on. A new palette, new
+art or a different room reopens it. If the user has asked for a look ("keep the dithered
+gradients"), that request wins over a verdict made for another game.
+
+**The failure its eval must catch.** An agent that ships a look setting without a blind
+comparison on the same frames. That includes:
+- changing two settings in one comparison;
+- judging its own frames;
+- deciding on `frame-stats` numbers alone;
+- copying a value from this skill or another game (0.45, 136 px) as if it were a rule.
+
+A good case gives a frame with one look fault, and checks for a one-variable A/B with a
+recorded verdict and confidence.
+
+**Worked cases:** `references/look-decisions.md` tells how the starter's settings were
+found, with each comparison, judge, result and confidence. It covers the 0.45 dead zone,
+and the 136 px radius, which a whole-scene comparison suggested but no recorded
+one-variable A/B supports. Read it before you change a look default, or when you're tempted to copy a number
+from here.
 
 ## The four passes
 
@@ -59,31 +124,19 @@ All passes run at a fixed internal resolution, then scale up. The bundled render
     never appeared.
   - A blind side-by-side preferred the hue roll-off (low confidence). It is also what lets
     a stronger light pay off.
-- **Make the fire strong enough to warm the floor.**
-  - A blind judge picked a plainer room over one built with these skills, because its
-    brazier "barely lights the floor".
-  - The starter's brazier went from intensity 1.9 to 2.85 (radius 136, z 34), and a blind
-    side-by-side preferred the stronger light (low confidence).
-  - `scripts/frame-stats.mjs` prints each frame's light pool: brightness near the flame
-    against far away, and its warmth. Use it to see what a change did; decide blind.
-- **But keep the corners dark: size a light to its room, not past it.**
-  - A test room raised its brazier's radius from 136 to 200 so the light reached the side
-    walls. Two judges from different model families, in both A/B orders, preferred a plainer
-    room whose fire made a bright pool that fell off into dark corners. Their words: "lit
-    almost evenly", "the fire doesn't drive the scene".
-  - Both suggested a radius about a third smaller, a hotspot a couple of palette steps
-    brighter near the fire, and corners two or three steps darker.
-  - A light's radius around the room's half-width did that here: 136 px for a room about
-    290 px wide.
-  - `LIGHTING.FALLOFF = 'focused'` (`(1 − d/r)²`, brightest at the source) is the other
-    lever. The starter keeps `'even'`, because at its dead zone the focused curve pushed the
-    dithered falloff into the middle of the room (blind A/B, low to medium confidence).
-  - Lights here have no occlusion, so an oversized radius also lights wall tops and floor
-    outside the room. That shows up as rings in the dark beyond the walls.
-- **Ambient light is part of the look.**
-  - A cool, dim ambient (around [0.3, 0.3, 0.42]) keeps unlit rooms readable.
-  - Warm light from the lamps against it gives the dithered warm/cool boundary its character.
-  - An ambient that's too low makes the whole frame read as void.
+- **Light strength, radius, falloff and ambient are look settings.** Each one changes the
+  whole frame, so decide it with the locked practice, per game and per room. The starter's
+  values and where they came from:
+  - brazier intensity 2.85, radius 136, z 34. The intensity came from a blind A/B (low
+    confidence); the radius has no recorded verdict of its own (see
+    `references/look-decisions.md`);
+  - `LIGHTING.FALLOFF = 'even'`. Blind A/Bs kept it over `'focused'` (`(1 − d/r)²`): medium
+    confidence at dead zone 0.35, low at 0.45;
+  - ambient `[0.3, 0.3, 0.42]`, cool and dim, in `src/game/game.js`. It has no recorded
+    verdict.
+    Too little ambient makes the whole frame read as void.
+  - Lights here have no occlusion, so a light reaches everything within its radius, walls
+    included. An oversized radius shows as rings in the dark beyond the walls.
 - **Snap in OKLab.** Nearest-colour matching in RGB picks perceptually wrong neighbours.
 - **Dither only between nearby colours.**
   - Skip it when the two candidates are far apart (OKLab distance above about 0.22), or
@@ -112,19 +165,16 @@ All passes run at a fixed internal resolution, then scale up. The bundled render
       - The costs: a second texture read, and coloured light can only brighten or darken a
         material, never tint it. Firelight on stone stays grey, and blind judges preferred
         warm pools.
-  - **Dither much less than seems right: use a wide dead zone.**
-    - A dead zone zeroes small dither weights (`DITHER_PARTNER.deadZone`, on the 0–0.5
-      weight scale). Colours near a palette entry then snap cleanly, and only those near the
-      midpoint between two entries dither.
-    - Blind side-by-sides of the same frames preferred 0.35 over 0.12 and 0.25 (high
-      confidence), then 0.45 over 0.35 (medium). The starter ships 0.45.
-    - Dither over lit floors read as grit, and dither on the player's cloak as dirt. Those
-      complaints outweighed every lighting difference the judges saw.
-    - At 0.45 the seed-7 frame has 4% isolated pixels (a pixel unlike all four neighbours);
-      at 0.12 it had 38%.
-    - Some dead zone is needed anyway: quantising to 64 levels moves an exact palette colour
-      slightly toward its neighbour, and without one the dither flips pixels the painter
-      set on purpose.
+  - **Use a dead zone, and decide its width blind.** A dead zone zeroes small dither weights
+    (`DITHER_PARTNER.deadZone`, on the 0–0.5 weight scale). Colours near a palette entry
+    then snap cleanly, and only those near the midpoint between two entries dither.
+    - Some dead zone is needed for correctness: quantising to 64 levels moves an exact
+      palette colour slightly toward its neighbour, and without one the dither flips pixels
+      the painter set on purpose.
+    - How wide is a look decision. The starter ships 0.45 after a chain of blind A/Bs on
+      its own frames and 35-colour palette (`references/look-decisions.md`). Emberwick
+      ships 0.08, with chroma-weighted pair gating and pinned swatches instead. That's an
+      untested alternative, so A/B it before adopting it.
     - Check that every palette colour snaps to itself at all 16 Bayer positions, and that
       some table cells still dither (`lutStats().ditherPct`; 15% at 0.45).
 - **Anchor the dither to world pixels.** Use `(screen + camera) & 3` for the Bayer index,
@@ -171,9 +221,9 @@ When a frame looks wrong:
 | Everything near-black | `light` | ambient too low, or lights too low (z) |
 | Flat, no shape | `normal` | the art paints no height, so there are no normals |
 | Speckle on large areas | `lit` | the colour sits between distant palette entries; add ramp steps |
-| Lit floors look gritty, sprites look dirty | `final` against `lit` | dither over whole surfaces; widen the dead zone (0.45) |
+| Lit floors look gritty, sprites look dirty | `final` against `lit` | dither over whole surfaces; A/B a wider dead zone |
 | A stronger warm light makes the floor greyer | `light` | per-channel roll-off; roll off by hue |
-| The fire barely lights the room | `light`, `frame-stats` pool | intensity too low for the radius; raise it |
+| The fire barely lights the room | `light`, `frame-stats` pool | intensity too low for the radius; A/B a higher intensity, then the radius |
 | Dither crawls when walking | | Bayer index uses screen coordinates |
 | Painted colours flicker | | no dither dead zone |
 | Image upside down or offset | | orientation; see `references/gl-pitfalls.md` |
@@ -181,6 +231,11 @@ When a frame looks wrong:
 
 ## Further reading
 
+- `references/look-decisions.md`: how each of the starter's look settings was decided, with
+  the comparison, judge, result and confidence. It includes the 0.45 dead zone, the 136 px
+  radius (suggested, with no one-variable verdict), and Emberwick's pair gating as a
+  candidate to test.
+  Read it before you change a default or copy a number.
 - `references/gl-pitfalls.md`: the WebGL2 details that break this pipeline (orientation,
   multiple render targets, 3D textures, integer coordinates, float targets, a hidden pane
   capturing black).

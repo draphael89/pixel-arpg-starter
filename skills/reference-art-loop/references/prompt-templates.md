@@ -9,6 +9,7 @@ the style block into every one.
 - Tile sheet
 - Prop sheet
 - Character turnaround
+- Walk phase strip
 - Creature sheet (several enemies)
 - Lit mood shot
 - Image-to-video: walk cycle, looping effect
@@ -59,6 +60,22 @@ Palette: <ramps with hex>. No text, no labels, no numbers, no watermark.
 ```
 
 The held item's hand matters: the code keeps it on the same hand in every facing.
+
+## Walk phase strip
+
+Aspect ratio 16:9. One facing, four poses of one stride, so each walk frame has its own pose
+to match (see the locked practice in `SKILL.md`):
+
+```text
+<style block, character wording>
+The same single character shown four times in one row, evenly spaced, identical size, all side profile facing right, feet on one shared ground line.
+The character: <same description as the turnaround>.
+Poses left to right, one walking stride: (1) contact, right foot forward and planted, left foot back; (2) passing, standing on the right foot, left foot lifted as it swings forward; (3) contact, left foot forward and planted, right foot back; (4) passing, standing on the left foot, right foot lifted as it swings forward.
+Palette: <ramps with hex>. No text, no labels, no numbers, no watermark.
+```
+
+The planted foot stays where it landed while the body passes over it. Code that lifts the
+planted foot instead of the swinging one is a common walk bug.
 
 ## Creature sheet (several enemies)
 

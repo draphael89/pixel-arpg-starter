@@ -55,7 +55,9 @@ registerArt({
   params: { facing: 0, frame: 0, moving: false },
   variants: Array.from({ length: FACINGS }, (_, f) => ({ facing: f, frame: 1, moving: true })),
   ref: 'refs/locked/hero_turnaround.png',
-  refRect: [0, 0, 512, 128],
+  // one 64x128 cell per facing, left to right in facing order: each facing is compared with its
+  // own drawing, not the whole turnaround. Change this to match the locked sheet's layout.
+  refRect: (p) => [p.facing * 64, 0, 64, 128],
   notes: 'Placeholder until the hero turnaround is locked. Match: hood shape, cloak length and flare, how much of the face shows per facing, lantern hand.',
   light: (p) => { const o = lanternOffset(p.facing, p.frame, p.moving); return { dx: o.dx, dy: o.dy, z: 26, radius: 112, color: 0xffc070, intensity: 2.25, flicker: 0.07 }; },
   bake(p) {

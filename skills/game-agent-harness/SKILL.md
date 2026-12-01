@@ -35,6 +35,66 @@ headless shell: `npx playwright install chromium-headless-shell`, which lands in
 For the Node check script, see `tools/check.mjs` in the starter as a template; section 4
 describes what it checks.
 
+## The locked practice: every visual claim gets a negative control that must fail
+
+A check that never fails proves nothing. Checks about what the player sees ("the walk
+moves", "the fire lights the floor", "the frame is lit") are the easiest to write so that they
+pass on something broken. They measure a stand-in: distinct bytes, a non-black frame, a
+changed hash. A broken version can satisfy the stand-in while failing the claim.
+
+**Symptom.** A check passes, but you can't say what broken version it would catch. Or a check
+has passed for a long time, while a person or a blind judge sees the fault it was meant to
+stop.
+
+**The cheapest observation.** Build the smallest broken version that should fail the claim,
+and run the same check on it. That broken version is the negative control.
+- For "the walk moves": the same pose four times, with one pixel changed per frame.
+- For "the frame is lit": the same frame with every light removed.
+- For "this seed gives a different level": a second seed.
+
+If the control passes, the check measures the stand-in, not the claim.
+
+**The correction depends on what the control did.**
+- **The control fails and the real thing passes:** the check works. Keep the control in the
+  check, so a later edit that breaks the check fails loudly instead of passing quietly.
+- **The control passes too:** narrow the check to the property the claim is about. Then run
+  the control again.
+- **Both fail:** the check is too strict, or the feature really is broken. Look at the
+  capture before you loosen anything.
+
+**Worked case: `tools/check.mjs`, `walk-motion`.**
+- **The old check.** The starter's `walk-frames` check hashes each walk frame's colour and
+  requires 4 distinct hashes per facing. A frozen walk, one pose with a single pixel changed
+  per frame, passes it. A review found exactly that, so the full suite would have passed a
+  character that never moved its legs.
+- **The fix.** `walk-motion` narrows the claim to the lower body:
+  - it takes the bottom 30% of the figure, shadow excluded;
+  - it compares opposite strides (frames 0 against 2, and 1 against 3);
+  - it requires at least 6 changed pixels (`MIN_CHANGE`).
+- **The control.** In the same loop, for every facing, it builds the frozen walk (frame 0
+  four times, one corner pixel changed per frame) and runs the same measure on it.
+- **The result.** The check passes only if every real facing moves and the frozen control
+  fails. If the control ever passes, it reports "the frozen-walk control passed, so this
+  check is broken".
+- **Two more examples.** The `determinism` check works the same way: seed 11 twice must be
+  identical, and seed 12 must differ. For "the frame renders", a black frame is the obvious
+  control.
+
+**What `walk-motion` still can't see.** It compares pixel sets inside the sprite, so it
+proves the legs change shape, not that the character walks. The stronger version, still to
+build, works in world space:
+- the stance foot stays planted while the body passes over it;
+- the feet exchange support: the planted foot lifts only after the other foot lands.
+
+A walk whose feet slide, or whose planted foot lifts (a bug the starter's hero once shipped),
+passes `walk-motion` today.
+
+**The failure its eval must catch.**
+- An agent that adds a visual check with no control.
+- An agent whose control would pass. A good case plants a frozen or degenerate version and
+  checks that the agent's check fails on it.
+- An agent that loosens a check until a broken capture passes.
+
 ## 1. Deterministic core
 
 - **Fixed-step simulation.**
@@ -141,9 +201,13 @@ One command that exits non-zero on failure, run before calling anything done:
 - **levels:** hundreds of seeds all validate (connected, exit reachable, nothing spawns inside
   walls);
 - **walk:** a seeded random walk of a few thousand ticks never puts the player's collision
-  box inside a solid tile.
+  box inside a solid tile;
+- **walk frames and walk motion:** every facing has distinct walk frames, and its lower body
+  really moves between opposite strides. A frozen-walk control must fail (see the locked
+  practice).
 
-These run in seconds because the art and level code is DOM-free.
+Give every check that stands for something seen a control that must fail, and print which
+one was caught. These run in seconds because the art and level code is DOM-free.
 
 ## 5. Checking a live or real-time build
 
