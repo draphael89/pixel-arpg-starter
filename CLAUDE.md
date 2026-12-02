@@ -48,6 +48,9 @@ architecture and docs/WORKFLOW.md for the art loop.
 - After changing any attack timing, run `node tools/framedata.mjs` to regenerate
   `docs/COMBAT.md`. Keep the tell language in it true: red only ever means "about to hurt you".
 - After changing sounds, run `node tools/sfx.mjs`. It must pass.
+- To prove a change works in the running game or gallery (input, floors, pause, views,
+  gallery controls), follow `.claude/skills/verify-pixel-arpg/SKILL.md`. It drives the page
+  with real key presses and keeps evidence in `out/verify/<run>/`.
 - Before calling anything done, run `node tools/check.mjs`. It must pass.
 
 `tools/capture.mjs` drives Playwright's `chrome-headless-shell` and always kills it. Never
