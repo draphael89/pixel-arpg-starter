@@ -5,9 +5,9 @@ import './art-index.js';
 import { buildFloor, bakeFloor, bakedToTransfer } from './bake.js';
 
 self.onmessage = (e) => {
-  const { id, seed } = e.data;
+  const { id, seed, depth } = e.data;
   try {
-    const { msg, transfer } = bakedToTransfer(bakeFloor(buildFloor(seed)));
+    const { msg, transfer } = bakedToTransfer(bakeFloor(buildFloor(seed, { depth: depth ?? 0 })));
     self.postMessage({ id, ok: true, baked: msg }, transfer);
   } catch (err) {
     self.postMessage({ id, ok: false, error: String((err && err.stack) || err) });

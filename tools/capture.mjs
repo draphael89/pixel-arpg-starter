@@ -79,8 +79,14 @@ async function main() {
       while (Date.now() - t0 < ms) { if (await evaluate(expr).catch(() => false)) return; await sleep(100); }
       throw new Error(`timed out waiting for ${what}${errors.length ? `\npage errors:\n  ${errors.join('\n  ')}` : ''}`);
     };
-    const shot = async (file) => {
-      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+    const shot = async (file, fullPage = false) => {
+      const opts = { format: 'png' };
+      if (fullPage) {
+        const h = await evaluate('Math.min(document.documentElement.scrollHeight || 900, 2800)');
+        opts.captureBeyondViewport = true;
+        opts.clip = { x: 0, y: 0, width: 1440, height: h, scale: 1 };
+      }
+      const { data } = await send('Page.captureScreenshot', opts);
       writeFileSync(file, Buffer.from(data, 'base64'));
     };
     const saveDataUrl = (url, file) => writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
@@ -105,7 +111,7 @@ async function main() {
       await send('Page.navigate', { url: `${server.url}gallery.html` });
       await waitFor('window.__gallery && window.__gallery.ready', 'the gallery');
       await sleep(300);
-      await shot(join(OUT, 'gallery.png'));
+      await shot(join(OUT, 'gallery.png'), true);
       console.log('gallery: full-page screenshot');
     }
     if (errors.length) console.log(`page reported:\n  ${errors.join('\n  ')}`);

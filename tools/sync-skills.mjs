@@ -58,6 +58,7 @@ const COPIES = [
   ['src/art/pieces/dungeon/tiles.js', `${FLOOR}/tiles.js`],
   ['src/art/pieces/dungeon/props.js', `${FLOOR}/props.js`],
   ['src/art/pieces/dungeon/brazier.js', `${FLOOR}/brazier.js`],
+  ['src/art/pieces/dungeon/decor.js', `${FLOOR}/decor.js`],
   ['src/world/floorgen.js', `${FLOOR}/floorgen.js`],
   ['src/world/bake.js', `${FLOOR}/bake.js`],
   ['src/world/bake.worker.js', `${FLOOR}/bake.worker.js`, { 'index.js': 'art-index.js' }],
@@ -74,7 +75,7 @@ const COPIES = [
 ];
 /** generated files with no single source */
 const GENERATED = {
-  [`${FLOOR}/art-index.js`]: "// Registers the art the floor bake uses. Replace with your own pieces.\nimport './tiles.js';\nimport './props.js';\nimport './brazier.js';\n\nexport { getArt, artIds, bakeArt, artLight } from './registry.js';\n",
+  [`${FLOOR}/art-index.js`]: "// Registers the art the floor bake uses. Replace with your own pieces.\nimport './tiles.js';\nimport './props.js';\nimport './brazier.js';\nimport './decor.js';\n\nexport { getArt, artIds, bakeArt, artLight } from './registry.js';\n",
 };
 
 const check = process.argv.includes('--check');

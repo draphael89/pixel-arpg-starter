@@ -188,6 +188,56 @@ export class PixelBuf {
     }
   }
 
+  /**
+   * Stamp an ASCII pixel-art mask onto the buffer at (ox, oy). Each non-space/dot char
+   * looks up a Spec (or `(x, y, ch) => Spec | null`) in `legend`.
+   * @param {number} ox @param {number} oy @param {string[]} rows @param {Record<string, Paint>} legend
+   */
+  stamp(ox, oy, rows, legend) {
+    const rh = rows.length;
+    for (let j = 0; j < rh; j++) {
+      const row = rows[j], rw = row.length;
+      for (let i = 0; i < rw; i++) {
+        const ch = row[i];
+        if (ch === ' ' || ch === '.') continue;
+        const paint = legend[ch];
+        if (!paint) continue;
+        this._apply(ox + i, oy + j, paint, rw > 1 ? i / (rw - 1) : 0.5, rh > 1 ? j / (rh - 1) : 0.5);
+      }
+    }
+  }
+
+  /** Ground contact shadow painted only onto uncovered pixels (height 0, no outline). */
+  shadow(cx, cy, rx, ry, c) {
+    const x0 = Math.floor(cx - rx), x1 = Math.ceil(cx + rx), y0 = Math.floor(cy - ry), y1 = Math.ceil(cy + ry);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!this.inside(x, y) || this.covered(x, y)) continue;
+      const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1) this.put(x, y, { c, h: 0, n: [0, 0] });
+    }
+  }
+
+  /** Filled annular arc between radii [rIn, rOut] and angles [a0, a1] (radians, 0 = +x, PI/2 = +y). */
+  arc(cx, cy, rIn, rOut, a0, a1, paint) {
+    const x0 = Math.floor(cx - rOut - 1), x1 = Math.ceil(cx + rOut + 1);
+    const y0 = Math.floor(cy - rOut - 1), y1 = Math.ceil(cy + rOut + 1);
+    let span = a1 - a0;
+    const full = Math.abs(span) >= Math.PI * 2 - 1e-4;
+    if (span < 0) { const t = a0; a0 = a1; a1 = t; span = -span; }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      const r = Math.hypot(dx, dy);
+      if (r < rIn || r > rOut) continue;
+      let a = Math.atan2(dy, dx);
+      while (a < a0) a += Math.PI * 2;
+      while (a >= a0 + Math.PI * 2) a -= Math.PI * 2;
+      if (!full && a > a1) continue;
+      const u = full ? (a - a0) / (Math.PI * 2) : span > 0 ? (a - a0) / span : 0.5;
+      const v = rOut > rIn ? (r - rIn) / (rOut - rIn) : 0.5;
+      this._apply(x, y, paint, u, v);
+    }
+  }
+
   /** Plain-object form for postMessage (buffers can be transferred). */
   toTransfer() { return { w: this.w, h: this.h, color: this.color, data: this.data }; }
 
