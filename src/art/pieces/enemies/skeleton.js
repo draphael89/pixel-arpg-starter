@@ -106,7 +106,8 @@ function pose(p) {
     q.lean = -3.4 * k; q.twist = 0.9 * k; q.drop = 1.2 * k; q.headR = -1.3 * k;   // the head ducks away from the blade
     q.feet = [[-2.4, 1.8, 0], [2.4, -2.2, 0]];
     q.handR = [4.6 + 1 * k, -2.2 - 1.4 * k, 15.5 + 3 * k]; q.elbowR = [1, -0.7, 0];
-    q.blade = [0.42, -0.6, 0.68]; q.bladeLen = 9.5;
+    q.blade = [0.36, -0.25, 0.9]; q.bladeLen = 9.5;   // steep, so it never points along the view ray
+    q.clear = 5.8;   // turnToView keeps the cocked hand this many px beside the spine on screen
     q.handL = [-3.4, 3.2, 12.5];
     q.edge = true; q.glint = f === 1;
   } else if (P === 'attack') {
@@ -136,9 +137,26 @@ function pose(p) {
   return q;
 }
 
+/**
+ * A sword cocked back over the right shoulder points along the view ray at some facings (at
+ * northeast the back-right quadrant lies straight toward the viewer, at southwest straight
+ * away) and vanishes against the torso and skull. Turn the cocked arm and blade about the
+ * vertical axis by the smallest angle (at most 45 degrees) that puts the hand q.clear px
+ * beside the spine on screen, so the raised blade always shows beside the head.
+ */
+function turnToView(fig, q) {
+  const turn = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]];
+  const side = (d) => Math.abs(fig.g(...turn(q.handR, d * Math.PI / 180))[0]);
+  const tries = [0]; for (let d = 5; d <= 45; d += 5) tries.push(d, -d);
+  const d = tries.find((e) => side(e) >= q.clear) ?? tries.reduce((a, b) => (side(b) > side(a) ? b : a));
+  const a = d * Math.PI / 180;
+  q.handR = turn(q.handR, a); q.blade = turn(q.blade, a); q.elbowR = turn(q.elbowR, a);
+}
+
 function bake(p) {
   const fig = new Figure({ w: W, h: H, ox: OX, oy: OY, facing: p.facing });
   const q = pose(p);
+  if (q.clear) turnToView(fig, q);
   const eye = p.elite ? { ramp: 'hex', i: 5, e: 1 } : { ramp: 'ember', i: 5, e: 1 };
   if (q.collapsed >= 2) return heap(fig, p, q.collapsed === 2);
 

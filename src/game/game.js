@@ -13,7 +13,7 @@ import { buildFloor, bakeFloor, bakedFromTransfer } from '../world/bake.js';
 import { createPlayer } from './player.js';
 import { createSim } from './sim.js';
 import { paintHud } from './hud.js';
-import { paintOrb } from './fx.js';
+import { paintOrb, paintHalo } from './fx.js';
 import { ENEMY_TYPES, tellProgress } from './enemies.js';
 import { rampAt } from '../engine/palette.js';
 import { createAudio } from '../engine/audio.js';
@@ -137,6 +137,7 @@ export function createGame(o) {
   /** after a death: a new run from the top, on new floors */
   function restart(sync = loop.paused) {
     run++; depth = 0;
+    player.boons = {};   // a new run starts without boons
     sim = createSim({ seed: hashInts(runSeed, 0x7e5, run), player });
     state = 'loading'; fadeDir = 1;
     const go = (b) => { commit(b); fade = 1; };
@@ -178,7 +179,7 @@ export function createGame(o) {
     parry: ['parry'], shieldbreak: ['shieldbreak'], roll: ['roll'], dodge: ['parry', 0.7, 0.75], hurt: ['hurt'], death: ['death'],
     pickup: ['pickup'], chest: ['chest'], break: ['break'], unseal: ['unseal'], cast: ['cast'], blink: ['blink'], bite: ['bite'],
     squeak: ['squeak', 0.7], roar: ['roar'], stampede: ['stampede'], crash: ['crash'], slam: ['slam'], rise: ['rise'], rattle: ['rise', 0.55, 1.2],
-    glint: ['glint'], spikes: ['spikes', 0.6], lock: ['lock'], unlock: ['unlock'], altar: ['altar'], heavy: ['heavy'],
+    glint: ['glint'], spikes: ['spikes', 0.6], lock: ['lock'], unlock: ['unlock'], altar: ['altar'], heavy: ['heavy'], boon: ['altar', 1, 1.25],
   };
   function playEvents() {
     const cx = player.x, cy = player.y;
@@ -296,6 +297,8 @@ export function createGame(o) {
     }
     for (const b of sim.projectiles) paintOrb(fxAir, camI, lerp(b.x - b.vx, b.x), lerp(b.y - b.vy, b.y), b.z, 2, b.owner === 'player' ? 'arcane' : 'hex', 5);
     for (const h of sim.pickups) paintOrb(fxAir, camI, h.x, h.y, h.z + 3 + Math.sin(h.t / 8), 1, 'blood', 2);
+    // a chest's relics: a larger orb in the boon's own colour, bobbing over a shadow
+    for (const r of sim.relics) { paintHalo(fxGround, camI, r.x, r.y, 9, r.boon.ramp, r.boon.hi, r.t); paintOrb(fxGround, camI, r.x, r.y + 1, 0, 2, 'stone', 1); paintOrb(fxAir, camI, r.x, r.y, 9 + Math.sin(r.t / 10) * 1.5, 3, r.boon.ramp, r.boon.hi); }
     fxGroundSprite.update(fxGround); fxAirSprite.update(fxAir);
     sprites.sort((a, b) => a.sortY - b.sortY);
     sprites.unshift({ sprite: fxGroundSprite, x: camI.x, y: camI.y });
@@ -309,6 +312,7 @@ export function createGame(o) {
     for (const l of sim.fx.activeLights()) lights.push(l);
     for (const b of sim.projectiles) lights.push({ x: b.x, y: b.y, z: b.z + 2, radius: 44, color: b.owner === 'player' ? 0xffb050 : 0xb04fd0, intensity: 1.3, flicker: 0 });
     for (const h of sim.pickups) lights.push({ x: h.x, y: h.y, z: h.z + 4, radius: 26, color: 0xff5050, intensity: 0.9, flicker: 0 });
+    for (const r of sim.relics) lights.push({ x: r.x, y: r.y, z: 14, radius: 56, color: r.boon.light, intensity: 1.8, flicker: 0 });
     if (sim.locked) {
       // one violet light per sealed doorway (every third gate cell)
       sim.locked.gates.forEach(([gx, gy], i) => { if (i % 3 === 1) lights.push({ x: gx * TILE + 8, y: gy * TILE + 4, z: 14, radius: 56, color: 0xb04fd0, intensity: 1.1 + 0.15 * Math.sin(sim.tick * 0.2 + i), flicker: 0 }); });

@@ -15,6 +15,14 @@
 //   mechanics    a champion room seals when the hero walks in and opens when its enemies (bones
 //                included) are gone; spikes hurt an enemy standing on them; an altar heals once;
 //                a charged heavy breaks an elite's shield that a light hit can't
+//   feel         nothing freezes or shakes the game unless the hero lands or takes a blow where
+//                the player can see it; the hero's own blows still freeze (a heavy finish longest)
+//   lane         a brute's charge hits a hero 1 px inside the rails drawn on the floor and misses
+//                one 2 px outside, in all 8 headings and on both sides
+//   lessons      every first floor's first fight is a lone standing skeleton in a lit room, and
+//                the stairs and their counter treat bones that will rise as still there
+//   boons        a champion's chest offers two relics and interact takes one; the piercing
+//                parry carries a bolt through a second enemy; the wide smash reaches farther
 //   walk         a random walk never puts the player's feet inside a solid tile
 //   walk-frames  every facing of every actor has a distinct pose per walk frame
 //   walk-motion  the lower body really moves between stride extremes; a frozen walk with one
@@ -34,7 +42,9 @@ import { createRng, hashInts } from '../src/engine/rng.js';
 import { generateFloor, validateFloor, ENCOUNTERS } from '../src/world/floorgen.js';
 import { RAMPS, shoulder } from '../src/engine/palette.js';
 import { createSim } from '../src/game/sim.js';
-import { ENEMY_TYPES } from '../src/game/enemies.js';
+import { ENEMY_TYPES, LANE_W, PRESENT } from '../src/game/enemies.js';
+import { bfs } from '../src/world/floorgen.js';
+import { facingOf } from '../src/game/physics.js';
 import { createInput } from '../src/engine/input.js';
 import { buildFloor, bakeFloor } from '../src/world/bake.js';
 import { createPlayer } from '../src/game/player.js';
@@ -235,6 +245,196 @@ function fnv(...arrays) {
     if (!e.shieldBroken || e.hp >= e.maxHp) problems.push('a charged heavy did not break the shield');
   }
   result('mechanics', !problems.length, problems.length ? problems.join('; ') : 'a champion room seals and reopens; spikes hurt enemies; an altar heals once; a charged heavy breaks a shield a light hit can\'t');
+}
+
+// feel: a freeze or a camera shake the player can't account for reads as input lag
+{
+  const problems = [];
+  let unforced = 0;
+  for (const [run, depth] of [[43, 1], [7, 2], [12, 1], [5, 3]]) {
+    const p = createPlayer(), sim = createSim({ seed: run, player: p }), input = createInput(null);
+    sim.load(bakeFloor(buildFloor(hashInts(run, depth), depth)), depth);
+    p.maxHp = p.hp = 1e9;
+    for (const e of sim.enemies) e.alerted = true;
+    for (let t = 0; t < 1800; t++) {
+      p.iframes = 1e9;   // never takes a blow, never attacks
+      const h0 = sim.hitstop, tr0 = sim.fx.trauma, k0 = Math.hypot(sim.fx.kick.x, sim.fx.kick.y);
+      input.update(); sim.update(input);
+      if (sim.hitstop > Math.max(0, h0 - 1) || sim.fx.trauma > tr0 + 1e-9 || Math.hypot(sim.fx.kick.x, sim.fx.kick.y) > k0 + 1e-9) unforced++;
+    }
+  }
+  if (unforced) problems.push(`${unforced} tick(s) froze or shook the game with the hero uninvolved`);
+  // the hero's own blows: a slash freezes, a heavy that finishes an enemy freezes longest
+  const strike = (heavy) => {
+    const p = createPlayer(), sim = createSim({ seed: 5, player: p }), input = createInput(null);
+    sim.load(bakeFloor(buildFloor(5, 1)), 1);
+    for (const e of sim.enemies) e.removed = true;
+    sim.debugSpawn('skeleton', p.x + 20, p.y, false);
+    const e = sim.enemies[sim.enemies.length - 1]; e.cd = 1e9; p.facing = 2; p.ang = 0;
+    if (heavy) e.hp = 1;
+    let most = 0;
+    for (let t = 0; t < 120; t++) {
+      if (t === 2) heavy ? input.script.hold('heavy', 50) : input.script.tap('attack', 1);
+      input.update(); sim.update(input); most = Math.max(most, sim.hitstop);
+    }
+    return most;
+  };
+  const light = strike(false), finish = strike(true);
+  if (light < 3) problems.push(`a slash froze for ${light} tick(s), not 3 or more`);
+  if (finish < 10) problems.push(`a heavy that finished an enemy froze for ${finish} tick(s), not 10 or more`);
+  result('feel', !problems.length, problems.length ? problems.join('; ') : `no freeze or shake the hero didn't cause over 4 floors; a slash freezes ${light} ticks, a heavy finish ${finish}`);
+}
+
+// lane: the floor marking of a brute's charge is exactly where it hurts
+{
+  const baked = bakeFloor(buildFloor(7, 2)), f = baked.floor;
+  for (let ty = 5; ty < f.h - 5; ty++) for (let tx = 5; tx < f.w - 5; tx++) f.solid[ty * f.w + tx] = 0;   // an open field
+  const B = { x: 36 * TILE + 8, y: 27 * TILE + 12 }, wrong = [];
+  for (let k = 0; k < 8; k++) for (const off of [LANE_W - 1, -(LANE_W - 1), LANE_W + 2, -(LANE_W + 2)]) {
+    const a = (k * Math.PI) / 4, p = createPlayer(), sim = createSim({ seed: 3, player: p }), input = createInput(null);
+    sim.load(baked, 2);
+    for (const e of sim.enemies) e.removed = true;
+    p.maxHp = p.hp = 1e6; p.place(B.x + Math.cos(a) * 80, B.y + Math.sin(a) * 80);
+    const { uid } = sim.debugSpawn('brute', B.x, B.y);
+    const e = sim.enemies.find((x) => x.uid === uid); e.chargeCd = 0; e.cd = 999;
+    let moved = false, hurt = false, charged = false;
+    for (let t = 0; t < 300; t++) {
+      input.update(); sim.update(input);
+      if (!moved && e.state === 'paw' && e.st >= 24) {   // the aim has locked: step beside the lane, 80 px along it
+        moved = true;
+        const L = e.lane;
+        p.place(L.x + Math.cos(L.ang) * 80 - Math.sin(L.ang) * off, L.y + Math.sin(L.ang) * 80 + Math.cos(L.ang) * off);
+      }
+      if (e.state === 'charge') charged = true;
+      if (sim.events.some((ev) => ev.type === 'hurt')) hurt = true;
+      if (charged && ['stunned', 'recover'].includes(e.state)) break;
+    }
+    if (!charged || hurt !== Math.abs(off) <= LANE_W) wrong.push(`${k * 45}° ${off > 0 ? '+' : ''}${off} px: ${!charged ? 'no charge' : hurt ? 'hit' : 'missed'}`);
+  }
+  result('lane', !wrong.length, wrong.length ? wrong.join('; ') : `8 headings: hit 1 px inside the rails (half-width ${LANE_W}), missed 2 px outside, both sides`);
+}
+
+// lessons: the first floor teaches the bone pile before it tests it
+{
+  const problems = [];
+  const LIT = (pr) => ((pr.art === 'dungeon.brazier' || pr.art === 'dungeon.torch') && pr.params?.lit) || pr.art === 'dungeon.candles';
+  let pairless = 0;
+  for (let s = 0; s < FLOORS; s++) {
+    const f = buildFloor(hashInts(s, 0), 0), d = bfs(f.grid, f.w, f.h, f.start.tx, f.start.ty);
+    const first = [...f.spawns].sort((a, b) => d[a.ty * f.w + a.tx] - d[b.ty * f.w + b.tx])[0];
+    const group = f.spawns.filter((sp) => sp.room === first?.room), r = f.rooms[first?.room];
+    if (!(group.length === 1 && group[0].type === 'skeleton' && !group[0].ambush && !group[0].elite)) { problems.push(`run ${s}: the first fight is ${group.map((g) => g.type).join('+') || 'nothing'}`); continue; }
+    if (!f.props.some((pr) => LIT(pr) && Math.hypot(pr.tx - r.cx, pr.ty - r.cy) <= 4)) problems.push(`run ${s}: the first fight is in the dark (no light within 4 tiles of the middle)`);
+    // the second lesson, where the path has room for one: a skeleton and a rat
+    const pi = f.rooms.findIndex((rr) => rr.lesson === 'pair');
+    if (pi < 0) pairless++;
+    else if (f.spawns.filter((sp) => sp.room === pi).map((sp) => sp.type).sort().join('+') !== 'gnawer+skeleton') problems.push(`run ${s}: the second lesson holds ${f.spawns.filter((sp) => sp.room === pi).map((sp) => sp.type).join('+') || 'nobody'}`);
+  }
+  // bones that will rise keep the stairs sealed, and the counter counts them by the same rule
+  {
+    const p = createPlayer(), sim = createSim({ seed: 9, player: p }), input = createInput(null);
+    sim.load(bakeFloor(buildFloor(9, 0)), 0);
+    const guards = sim.enemies.filter((e) => e.guard);
+    guards.forEach((e, i) => { if (i === 0) { e.state = 'pile'; e.st = 0; e.hp = 0; } else e.removed = true; });
+    input.update(); sim.update(input);
+    if (!sim.sealed) problems.push('the stairs opened with a guardian\'s bones still there');
+    if (guards.filter(PRESENT).length !== 1) problems.push('the guardian counter does not count bones');
+  }
+  result('lessons', !problems.length, problems.length ? problems.slice(0, 4).join('; ') + (problems.length > 4 ? ` (+${problems.length - 4} more)` : '') : `${FLOORS} first floors open on a lone standing skeleton, lit within 4 tiles, then a skeleton and a rat (${pairless} paths too short for the second); bones keep the stairs and their counter`);
+}
+
+// boons: a champion's chest is a choice, and each boon changes what a move does
+{
+  const problems = [];
+  const make = (seed, depth) => { const b = bakeFloor(buildFloor(seed, depth)), p = createPlayer(), sim = createSim({ seed, player: p }), input = createInput(null); sim.load(b, depth); for (const e of sim.enemies) e.removed = true; return { b, p, sim, input }; };
+  const tick = (c, n, each) => { for (let t = 0; t < n; t++) { each?.(t); c.input.update(); c.sim.update(c.input); } };
+  // the chest offers two relics; standing on one and pressing interact takes it, and the other crumbles
+  {
+    let ok = false;
+    for (let seed = 1; seed < 60 && !ok; seed++) {
+      const c = make(seed, 2), chest = c.b.sprites.find((s) => s.art === 'dungeon.chest');
+      if (!chest) continue;
+      ok = true;
+      c.p.place(chest.tx * TILE + 8 - 14, chest.ty * TILE + 12); c.p.ang = 0; c.p.facing = 2;
+      tick(c, 30, (t) => { if (t === 1) { c.p.ang = Math.atan2(chest.ty * TILE + 12 - c.p.y, chest.tx * TILE + 8 - c.p.x); c.input.script.tap('attack', 1); } });
+      if (c.sim.relics.length !== 2) { problems.push(`seed ${seed}: the chest offered ${c.sim.relics.length} relic(s), not 2`); break; }
+      const r = c.sim.relics[0];
+      c.p.place(r.x, r.y);
+      tick(c, 4, (t) => { if (t === 1) c.input.script.tap('interact', 1); });
+      if (!c.p.boons?.[r.kind] || c.sim.relics.length) problems.push(`seed ${seed}: taking a relic left boons ${JSON.stringify(c.p.boons)} and ${c.sim.relics.length} relic(s) on the floor`);
+    }
+    if (!ok) problems.push('no champion chest in 60 seeds');
+  }
+  // every chest: both relics on open floor in the chest's own room, never on a spike trap
+  {
+    let chests = 0;
+    for (let seed = 1; seed <= 40; seed++) for (const depth of [1, 2, 3, 4]) {
+      const c = make(seed, depth), f = c.b.floor, chest = c.b.sprites.find((s) => s.art === 'dungeon.chest');
+      if (!chest) continue;
+      let opened = false;
+      for (const [dx, dy] of [[-14, 0], [14, 0], [0, 14], [0, -14]]) {
+        const x = chest.tx * TILE + 8 + dx, y = chest.ty * TILE + 12 + dy;
+        if (f.solid[Math.floor((y - 2) / TILE) * f.w + Math.floor(x / TILE)]) continue;
+        c.p.place(x, y);
+        const a = Math.atan2(-dy, -dx);   // face the chest: a swing goes where the hero faces
+        c.p.ang = a; c.p.facing = facingOf(a);
+        tick(c, 30, (t) => { if (t === 1) c.input.script.tap('attack', 1); });
+        if (c.sim.relics.length) { opened = true; break; }
+      }
+      if (!opened) { problems.push(`seed ${seed} depth ${depth}: couldn't open the chest from any side`); continue; }
+      chests++;
+      const room = f.region[chest.ty * f.w + chest.tx], traps = new Set(c.b.sprites.filter((s) => s.trap).map((s) => s.ty * f.w + s.tx));
+      if (c.sim.relics.length !== 2) problems.push(`seed ${seed} depth ${depth}: ${c.sim.relics.length} relic(s)`);
+      for (const r of c.sim.relics) {
+        const i = Math.floor((r.y - 2) / TILE) * f.w + Math.floor(r.x / TILE);
+        if (f.solid[i] || f.region[i] !== room || traps.has(i)) problems.push(`seed ${seed} depth ${depth}: a relic ${f.solid[i] ? 'in a wall' : traps.has(i) ? 'on spikes' : 'outside the chest\'s room'}`);
+      }
+    }
+    if (chests < 20) problems.push(`only ${chests} chests opened in the sweep`);
+  }
+  // the piercing parry: a returned bolt carries on through the first enemy into a second
+  for (const pierce of [false, true]) {
+    const c = make(5, 1);
+    c.p.boons = pierce ? { pierce: true } : {};
+    const x0 = c.p.x, y0 = c.p.y;
+    c.sim.debugSpawn('skeleton', x0 + 30, y0, false); c.sim.debugSpawn('skeleton', x0 + 60, y0, false);
+    const [a, b] = c.sim.enemies.slice(-2);
+    for (const e of [a, b]) { e.cd = 1e9; e.speed = 0; }
+    c.sim.projectiles.push({ x: x0 + 10, y: y0, z: 12, vx: 4, vy: 0, owner: 'player', dmg: 16, life: 200, r: 3, t: 0 });
+    tick(c, 40, () => { a.y = a.py = b.y = b.py = y0; a.x = a.px = x0 + 30; b.x = b.px = x0 + 60; });
+    const hits = [a, b].filter((e) => e.hp < e.maxHp).length;
+    if (hits !== (pierce ? 2 : 1)) problems.push(`a returned bolt ${pierce ? 'with' : 'without'} the piercing parry hit ${hits} enemies, not ${pierce ? 2 : 1}`);
+  }
+  // the wide smash: a full heavy's shockwave reaches an enemy 28 px past where the blade lands, and staggers it
+  for (const quake of [false, true]) {
+    const c = make(5, 1);
+    c.p.boons = quake ? { quake: true } : {};
+    c.p.facing = 2; c.p.ang = 0;
+    const x0 = c.p.x, y0 = c.p.y;
+    c.sim.debugSpawn('skeleton', x0 + 44, y0, false);
+    const e = c.sim.enemies[c.sim.enemies.length - 1]; e.cd = 1e9; e.speed = 0; e.hp = e.maxHp = 200;   // survives the blow, so a stagger shows
+    let staggered = false;
+    // pinned 44 px ahead of the hero as it lunges: outside the blade's reach, 26-28 px past where it lands
+    tick(c, 120, (t) => { if (t === 2) c.input.script.hold('heavy', 50); e.x = e.px = c.p.x + 44; e.y = e.py = c.p.y; c.p.ang = 0; if (e.state === 'hurt') staggered = true; });
+    const hit = e.hp < e.maxHp;
+    if (hit !== quake || staggered !== quake) problems.push(`a full heavy ${quake ? 'with' : 'without'} the wide smash ${hit ? 'hit' : 'missed'} an enemy 28 px past its landing${staggered ? ' and staggered it' : ''}`);
+  }
+  // ...but a swing already under way goes through: a skeleton mid-lunge isn't staggered by it
+  {
+    const c = make(5, 1);
+    c.p.boons = { quake: true }; c.p.facing = 2; c.p.ang = 0;
+    c.sim.debugSpawn('skeleton', c.p.x + 44, c.p.y, false);
+    const e = c.sim.enemies[c.sim.enemies.length - 1]; e.cd = 1e9; e.speed = 0; e.hp = e.maxHp = 200;
+    let staggered = false;
+    tick(c, 120, (t) => { if (t === 2) c.input.script.hold('heavy', 50); if (e.state === 'hurt') staggered = true; c.p.iframes = 1e9; e.state = 'attack'; e.st = 0; e.x = e.px = c.p.x + 44; e.y = e.py = c.p.y; c.p.ang = 0; });
+    if (e.hp >= e.maxHp) problems.push('the wide smash missed the mid-lunge skeleton it should hit');
+    else if (staggered) problems.push('the wide smash staggered a skeleton mid-lunge');
+  }
+  // the hero's art aims the heavy's blade at the sim's landing point: the two must agree
+  const { LAND, LAND_Y } = await import('../src/art/pieces/hero/figure.js');
+  const { HEAVY } = await import('../src/game/sim.js');
+  if (LAND !== HEAVY.land || LAND_Y !== HEAVY.landY) problems.push(`the hero art lands the heavy at ${LAND}/${LAND_Y}, the sim at ${HEAVY.land}/${HEAVY.landY}`);
+  result('boons', !problems.length, problems.length ? problems.join('; ') : 'a champion chest offers 2 relics and interact takes one; the piercing parry hits 2 in a line (1 without); the wide smash reaches 28 px past the landing and staggers (misses without)');
 }
 
 // enemy art: every pose a behaviour asks for must bake, in every facing

@@ -204,7 +204,7 @@ function floorShrine(p, rng, s, ox, oy) {
 
 /**
  * storeroom boards: dark wooden planks laid east-west in long runs across tiles, 4 px wide
- * (3 px of wood and a 1 px seam), each board its own tone, with end joints staggered row to
+ * (3 px of wood and a 1 px seam one step under the board), each board its own tone, with end joints staggered row to
  * row, a few iron nail heads at the joints and paler worn patches where feet go
  */
 function floorPlanks(p, rng, s, ox, oy) {
@@ -218,11 +218,16 @@ function floorPlanks(p, rng, s, ox, oy) {
   };
   const at = (wx, wy) => {
     const B = board(wx, wy);
-    // seams: one step under the darker boards
-    if (B.v === 3 || B.u === 0) return { c: earth(0), h: 2, n: [0, 0] };
-    const tone = rand01(rs ^ 0x21, B.row, B.k) < 0.55 ? 1 : 2;
-    // grain: long thin streaks along the board, in clusters several px long
-    const grain = tone === 2 && fbm(rs ^ 0x22, wx * 0.3, wy * 2, 3) < 0.3 ? -1 : 0;   // never as dark as a seam
+    // dark boards 62% of the time (was 55%): that holds the floor's average value where it was
+    // before the seams were lifted
+    const tone = rand01(rs ^ 0x21, B.row, B.k) < 0.62 ? 1 : 2;
+    // seams: exactly one step under their own board, never two. A flat earth 0 grid on every
+    // board drew dark lines at the value of a gnawer's shadow side and outline, so rats walking
+    // over the boards broke up; one step keeps the boards reading as boards and stays quiet
+    if (B.v === 3 || B.u === 0) return { c: earth(tone - 1), h: 2, n: [0, 0] };
+    // grain: long thin streaks along the board, in clusters several px long, kept off the
+    // board's bottom row so a streak never merges into the seam under it
+    const grain = tone === 2 && B.v < 2 && fbm(rs ^ 0x22, wx * 0.3, wy * 2, 3) < 0.3 ? -1 : 0;
     // worn: broad paler patches, at most one step over the board
     const worn = fbm(rs ^ 0x23, wx, wy, 11) > 0.74 && tone === 1 ? 1 : 0;
     // nails: a pair of iron heads 1 px in from some end joints, on the board's two wood rows

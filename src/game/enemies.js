@@ -57,7 +57,14 @@ export function tellProgress(e) {
 }
 
 /** states in which an enemy can be hit and staggered like a living thing */
+/** the brute's charge: how long it runs, how fast at tick t (it gathers speed over 6 ticks), and
+ * its lane's half-width, the body's own (the hit test and the floor marking both use it) */
+export const CHARGE_TICKS = 70, LANE_W = 12;
+export const chargeSpeed = (elite, t) => (elite ? 190 : 165) * Math.min(1, 0.4 + t / 10);
 export const ALIVE = (e) => !['die', 'dead', 'pile', 'rise', 'blinkout'].includes(e.state);
+/** still in the fight: alive, or bones that will rise again. Sealed stairs and locked rooms
+ * stay shut while any of theirs is present, and the HUD counts by the same rule */
+export const PRESENT = (e) => !e.removed && (ALIVE(e) || e.state === 'pile' || e.state === 'rise' || e.state === 'die');
 
 // ---- skeleton ---------------------------------------------------------------------------
 
@@ -219,7 +226,7 @@ function thinkHexer(e, c) {
 function thinkBrute(e, c) {
   const P = c.player, d = c.dist(e, P), a = c.angleTo(e, P), el = e.elite;
   switch (e.state) {
-    case 'idle': c.wander(e, 0.3); if (c.notices(e)) { c.go(e, 'notice'); c.event('roar', e); c.fx.addTrauma(0.15); } break;
+    case 'idle': c.wander(e, 0.3); if (c.notices(e)) { c.go(e, 'notice'); c.event('roar', e); if (c.seen(e.x, e.y)) c.fx.addTrauma(0.15); } break;
     case 'notice': c.stop(e); e.ang = a; if (e.st >= 22) c.go(e, 'chase'); break;
     case 'chase':
       c.chase(e, e.speed, 0);
@@ -248,21 +255,24 @@ function thinkBrute(e, c) {
     case 'paw': {
       const dur = el ? 22 : 30;
       c.stop(e);
-      if (e.st < dur - 8) e.ang = a;
-      // the lane it will run down, dashed on the floor
-      if (!e.ring) e.ring = c.fx.ring({ x: e.x, y: e.y, r: 120, ang: e.ang, lane: true, ramp: 'blood', i: 1, e: 0.55, steady: true });
-      Object.assign(e.ring, { x: e.x, y: e.y, ang: e.ang, p: e.st / dur });
+      // the lane it will run: the charge's own movement played ahead from here, aimed until 8
+      // ticks before it goes, and drawn on the floor exactly where it will hit (dashed, then solid)
+      if (e.st < dur - 8 || !e.lane) { e.ang = a; e.lane = c.planLane(e, e.ang, (t) => chargeSpeed(el, t), CHARGE_TICKS, LANE_W); }
+      if (!e.ring) e.ring = c.fx.ring({ x: e.x, y: e.y, r: 0, ang: e.ang, lane: true, ramp: 'blood', i: 1, e: 0.55, steady: true });
+      Object.assign(e.ring, { geo: e.lane, p: e.st / dur, from: 0 });
       if (e.st % 6 === 0) c.fx.burst(e.x, e.y + 2, 0, { n: 3, ramp: 'stone', i: [2, 4], speed: [0.3, 0.9], up: [0.4, 1], life: [10, 18] });
       if (e.st === dur - 10) c.glint(e, { z: 26, size: 5 });
-      if (e.st >= dur) { e.ring.done = true; e.ring = null; e.swung = false; c.go(e, 'charge'); c.event('stampede', e); }
+      if (e.st >= dur) { e.swung = false; c.go(e, 'charge'); c.event('stampede', e); }   // the lane stays down, solid, until the charge ends
       break;
     }
     case 'charge':
-      c.drive(e, e.ang, (el ? 190 : 165) * Math.min(1, 0.4 + e.st / 10));
+      c.drive(e, e.ang, chargeSpeed(el, e.st));
       if (e.st % 3 === 0) c.fx.burst(e.x, e.y + 1, 0, { n: 2, ramp: 'stone', i: [2, 3], speed: [0.2, 0.6], up: [0.3, 0.8], life: [8, 14] });
-      if (!e.swung && c.strike(e, { reach: e.def.radius + 6, arc: 1.3, dmg: Math.round(e.dmg * 0.85), knock: 260 })) e.swung = true;
-      if (e.wallHit) { c.fx.addTrauma(0.45); c.fx.burst(e.x + Math.cos(e.ang) * 8, e.y, 10, { n: 14, ramp: 'stone', i: [2, 5], speed: [0.6, 2], life: [16, 30] }); c.event('crash', e); c.go(e, 'stunned'); }
-      else if (e.st >= 70) { e.chargeCd = 150; c.go(e, 'recover'); }
+      if (e.ring && e.lane) { e.ring.p = 1; e.ring.from = Math.max(0, (e.x - e.lane.x) * Math.cos(e.lane.ang) + (e.y - e.lane.y) * Math.sin(e.lane.ang)); }
+      if (!e.swung && e.lane && c.laneStrike(e, e.lane, { dmg: Math.round(e.dmg * 0.85), knock: 260 })) e.swung = true;
+      if ((e.wallHit || e.st >= CHARGE_TICKS) && e.ring) { e.ring.done = true; e.ring = null; }
+      if (e.wallHit) { if (c.seen(e.x, e.y)) c.fx.addTrauma(0.45); c.fx.burst(e.x + Math.cos(e.ang) * 8, e.y, 10, { n: 14, ramp: 'stone', i: [2, 5], speed: [0.6, 2], life: [16, 30] }); c.event('crash', e); c.go(e, 'stunned'); }
+      else if (e.st >= CHARGE_TICKS) { e.chargeCd = 150; c.go(e, 'recover'); }
       break;
     case 'stunned':
       c.stop(e);

@@ -19,7 +19,8 @@ import { rampAt } from './palette.js';
 //   dead    frame 0 on the knees, 1 lying on the floor with the lantern beside, still lit
 //   heavy   the charged two-handed overhead: 0 charging (crouched, sword up and back over the
 //           head), 1 fully charged (coiled lower, the blade's edge glowing), 2 smash (the
-//           blade on the floor 14-18 px ahead), 3 recovery (hauling it back up)
+//           blade's point on the floor exactly where sim.js fires the shockwave: smashBlade),
+//           3 recovery (hauling it back up)
 // Walk and idle cheat to camera per facing: the lantern is held out clear of the cloak and
 // the sword angled off the body on the other side of the screen, so the black silhouette
 // reads "hooded figure, sword, lantern" in every facing. Strike frames add a short smear.
@@ -108,8 +109,12 @@ export function heroPose(p) {
       set(c
         ? { drop: 4.0, pitch: -0.18, lean: [0.4, -1.5], yaw: -0.4, flare: [-0.4, 1.9], flareK: 1.25, handR: [1.4, -1.8, 14.4], blade: [0.2, -0.72, 0.66], feet: [[-3.3, 2.2, 0], [3.3, -2.4, 0]], charged: true }
         : { drop: 2.8, pitch: -0.1, lean: [0.2, -0.9], yaw: -0.25, flare: [-0.2, 1.1], handR: [1.2, -0.9, 16.4], blade: [0.12, -0.45, 0.88], feet: [[-2.9, 1.9, 0], [2.9, -2.1, 0]] });
+      // seen from behind, "up and back" points at the viewer and the blade sinks into the hood:
+      // cheat it upright, out over the right shoulder, so it stands clear above the hood
+      if (facingAxes(q.facing).F[1] < -0.3) set({ handR: [q.handR[0] + 1.4, q.handR[1] + 0.6, q.handR[2] + 1.0], blade: [0.34, -0.12, 0.93] });
     } else if (h === 2) { // smash: brought down two-handed, the blade's point on the floor ahead, bent over it, cloak flaring back
-      set({ drop: 4.2, pitch: 0.6, lean: [0, 1.6], flare: [0, -1.5], flareK: 1.2, handR: [0.5, 6.4, 5.4], blade: [0, 0.89, -0.46], bladeLen: 11, feet: [[-2.6, 3.4, 0], [2.6, -3.6, 0]] });
+      set({ drop: 4.2, pitch: 0.6, lean: [0, 1.6], flare: [0, -1.5], flareK: 1.2, feet: [[-2.6, 3.4, 0], [2.6, -3.6, 0]] });
+      smashBlade(q);
     } else {              // recovery: hauling the sword back up, weight on the back foot
       set({ drop: 2.4, pitch: -0.12, lean: [0.2, -1.3], yaw: -0.15, flare: [0, 1.0], handR: [1.4, 3.4, 9.6], blade: [0.25, 0.85, 0.3], feet: [[-2.5, 2.8, 0], [2.5, -3.2, 0]] });
     }
@@ -117,7 +122,8 @@ export function heroPose(p) {
     const d = norm(q.blade);
     q.handL = [q.handR[0] - d[0] * 1.5 - 0.3, q.handR[1] - d[1] * 1.5, q.handR[2] - d[2] * 1.5];
     // overhead frames: the point must clear the head; smash and recovery: it must clear the body
-    q.blade = aim(q, q.handR, q.blade, q.bladeLen, h === 2 ? 6 : 4.5, 0);
+    // (the smash aims its point at the sim's landing spot instead: smashBlade)
+    if (h !== 2) q.blade = aim(q, q.handR, q.blade, q.bladeLen, 4.5, 0);
     // the lantern rides on the belt at the left hip while both hands are on the sword
     const hz = HIP_Z + 1.5 - q.drop;
     q.hook = [-2.9, 0.6 + q.lean[1] * 0.5, hz];
@@ -147,6 +153,41 @@ export function heroPose(p) {
   if (!q.lantern) q.lantern = [q.handL[0], q.handL[1], Math.max(0, q.handL[2] - LHANG)];
   if (q.ball) q.lantern = ballLantern(q.ball.spin);
   return q;
+}
+
+/**
+ * The smash's blade: its point lands on the floor exactly where the game fires the shockwave,
+ * anchor + (cos a * HEAVY.land, sin a * HEAVY.land * 0.8) on screen (src/game/sim.js), so the
+ * crack starts under the steel in every facing. The game squashes depth by 0.8 where the
+ * drawing squashes it by GROUND_Y, so the point sits further out in the figure's own frame
+ * on the vertical facings, and the blade is as long as it needs to be (on screen it stays
+ * 11-13 px, like the side views). The hands come in along the same line: further out when the
+ * blade points at the viewer, low and close when it points away. Facing away, the blade's
+ * line runs up the hero's back on screen, so the body bows to its left, out of the way, and
+ * the steel shows on the right with floor between them.
+ */
+/** where the heavy's blade meets the floor; tools/check.mjs fails if these drift from HEAVY.land and HEAVY.landY in sim.js */
+export const LAND = 16, LAND_Y = 0.8;
+function smashBlade(q) {
+  const { F, R } = facingAxes(q.facing);
+  // the landing point on screen, then on the ground in the figure's frame
+  const gx = LAND * F[0], gy = LAND * LAND_Y * F[1] / GROUND_Y;
+  const tip = [R[0] * gx + R[1] * gy, F[0] * gx + F[1] * gy, 0.3];
+  const away = Math.max(0, -F[1]), toward = Math.max(0, F[1]);
+  const reach = Math.hypot(tip[0], tip[1]), dh = 7 + 3 * toward - 3 * away;
+  const hand = [tip[0] * dh / reach, tip[1] * dh / reach, 5.4 - 1.9 * away];
+  if (away > 0.5) {
+    // the back views: hands out at the sword-side hip, the shoulders turned (sword-side one back,
+    // toward the viewer, so it sits low on screen) and the body bowed the other way over the
+    // planted foot, clear of the steel
+    // s: the side (figure's right +1) the steel shows on; the body goes the other way
+    const k = (away - 0.5) / 0.5, s = Math.abs(F[0]) > 0.3 ? Math.sign(F[0] * R[0]) : 1;
+    hand[0] += s * (1.6 + 3.4 * k); hand[2] -= 0.8 * k;
+    // straight away, the crouch sinks lower and bends forward less, so the shoulders drop below the steel's line
+    Object.assign(q, { drop: 4.2 + 1.6 * k, pitch: 0.6 - 0.5 * k, lean: [-s * (2.6 + 3.0 * k), 1.2 - 0.4 * k], yaw: s * (0.5 - 1.1 * k), flare: [s * 1.2 * k, -1.4], feet: [[-2.6 - (s > 0 ? 0.8 * k : 0), 3.4 - 0.8 * k, 0], [2.4 + (s < 0 ? 0.8 : 0), -3.4, 0]] });
+  }
+  const d = [tip[0] - hand[0], tip[1] - hand[1], tip[2] - hand[2]];
+  q.handR = hand; q.blade = norm(d); q.bladeLen = Math.hypot(d[0], d[1], d[2]);
 }
 
 /**
@@ -337,7 +378,8 @@ function sword(fig, hand, d, len, o = {}) {
   const core = o.glow ? { ramp: 'ember', i: 5, e: 1 } : null, edge = o.glow ? { ramp: 'ember', i: 6, e: 1 } : { ramp: 'stone', i: 6 };
   fig.segment(at(1.0), at(len), (s) => core ?? { ramp: 'stone', i: s.t > 0.92 ? 6 : 5 }, blade);
   fig.segment(off(at(1.0), 0.55), off(at(len - 0.9), 0.55), edge, blade);
-  fig.segment(off(at(1.0), -0.5), off(at(len - 1.4), -0.5), { ramp: 'stone', i: 4 }, blade);
+  // charged, the back line burns too, or the glow vanishes when the blade is seen from its back
+  fig.segment(off(at(1.0), -0.5), off(at(len - 1.4), -0.5), o.glow ? { ramp: 'ember', i: 4, e: 1 } : { ramp: 'stone', i: 4 }, blade);
   if (o.wide) {
     // one pixel broader on screen whichever way it points: a line further out and one raised
     const up = (p) => [p[0], p[1], p[2] + 0.95];

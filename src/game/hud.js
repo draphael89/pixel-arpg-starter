@@ -5,7 +5,8 @@
 
 import { rampAt } from '../engine/palette.js';
 import { drawText, textWidth } from './font.js';
-import { ALIVE } from './enemies.js';
+import { ALIVE, PRESENT } from './enemies.js';
+import { BOONS } from './sim.js';
 import { BAYER4 as BAYER } from '../engine/palette.js';
 
 const C = {
@@ -75,10 +76,13 @@ export function paintHud(ui, sim, cam) {
   drawText(ui, `${Math.ceil(p.hp)}`, bx + bw + 4, hy, low && (t % 20) < 10 ? C.blood2 : C.ink, { shadow: C.void });
   drawText(ui, `DEPTH ${sim.depth + 1}`, hx, hy + 11, C.dim, { shadow: C.void });
   drawText(ui, `KILLS ${sim.kills}`, hx + 40, hy + 11, C.dim, { shadow: C.void });
+  // boons taken this run
+  const owned = BOONS.filter((b) => p.boons?.[b.id]).map((b) => b.name).join('  ');
+  if (owned) drawText(ui, owned, hx, hy + 20, C.arcane, { shadow: C.void });
 
   // the stairs: sealed until the guardians fall
   if (sim.sealed) {
-    const left = sim.enemies.filter((e) => e.guard && !e.removed && ALIVE(e)).length;
+    const left = sim.enemies.filter((e) => e.guard && PRESENT(e)).length;   // bones that will rise count, as at the gate
     const msg = `STAIRS SEALED · ${left}`;
     drawText(ui, msg, W - 8 - textWidth(msg), hy, (t >> 4) & 1 ? C.hex : C.hexDim, { shadow: C.void });
   }
@@ -91,8 +95,14 @@ export function paintHud(ui, sim, cam) {
     drawText(ui, b.text, Math.round((W - textWidth(b.text, 2)) / 2), 34, col, { scale: 2, shadow: C.void });
   }
   if (sim.locked) {
-    const left = sim.enemies.filter((e) => e.lockedIn && !e.removed && e.state !== 'dead').length, msg = `SEALED · ${left}`;
+    const left = sim.enemies.filter((e) => e.lockedIn && PRESENT(e)).length, msg = `SEALED · ${left}`;
     drawText(ui, msg, W - 8 - textWidth(msg), hy + 9, (t >> 4) & 1 ? C.hex : C.hexDim, { shadow: C.void });
+  }
+  if (sim.nearRelic && sim.state !== 'dead') {
+    // a relic under your feet: what it is, what it does, and the key that takes it
+    const r = sim.nearRelic, a = `E  ${r.boon.name}`, b = r.boon.blurb;
+    drawText(ui, a, Math.round(r.x - cam.x - textWidth(a) / 2), Math.round(r.y - cam.y - 44), (t >> 3) & 1 ? C.bright : C.ink, { shadow: C.void });
+    drawText(ui, b, Math.round(r.x - cam.x - textWidth(b) / 2), Math.round(r.y - cam.y - 37), C.ink, { shadow: C.void });
   }
   if (sim.nearAltar && sim.state !== 'dead') {
     const a = sim.nearAltar, msg = 'E  PRAY';

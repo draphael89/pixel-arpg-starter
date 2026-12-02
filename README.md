@@ -40,7 +40,7 @@ Controls:
   charge is slow, and a roll cancels it.
 - K, Shift or X rolls. The roll is invulnerable for its first frames; roll through an attack to
   slow time for a moment.
-- E prays at a lit altar (a one-time heal).
+- E prays at a lit altar (a one-time heal), or takes the relic you stand on.
 - M mutes the sound.
 - V cycles the debug views, N builds a new floor, P pauses.
 
@@ -57,7 +57,13 @@ The rules, colour language and measured frame data for every move are in
     the second half;
   - a glint on the weapon about 10 ticks before it lands;
   - for the brute's big attacks, a mark on the floor showing where they land: a ring for the slam,
-    a lane for the charge. It is dashed at first and goes solid as the strike nears.
+    a lane for the charge. It is dashed at first and goes solid as the strike nears. The lane is
+    the charge played ahead, at the brute's body width, along the exact path it will run and up to
+    the wall it will hit: feet inside the rails get hit, feet outside don't, so you can bait the
+    wall stun by inches.
+- **Hitstop where you can see it.** The game freezes and the camera kicks only for blows you land
+  or take on screen. A spike kill across the room freezes just its victim. A broken shield and
+  a heavy that finishes an enemy get the longest freezes.
 
   White means you hit it, teal is yours, and violet is enemy magic. The tells are unlit overlays
   mixed in after lighting, so they stay the same palette colours in any light.
@@ -74,6 +80,10 @@ The rules, colour language and measured frame data for every move are in
   mashing into a telegraph trades blows.
 - **Breakables:** barrels, crates and urns break; chests open. Both can drop health orbs, and
   so do kills. The hit-streak counter resets when you take a hit.
+- **Boons:** a champion room's chest drops a heal and offers two relics; stand on one and press E
+  to keep it for the run (the other crumbles). The **piercing parry** carries a slashed-back bolt
+  through its first enemy into a second; the **wide smash** doubles a full heavy's shockwave and
+  staggers everything it catches mid-windup, armour or not. A later chest offers the one you lack.
 
 Encounters are squads, not single picks. Each mixes roles so a fight asks you to choose a
 target:
@@ -88,8 +98,11 @@ Attack tokens let only a few skeletons wind up at once, rats prefer to bite from
 hexers stand behind a tank when one is near.
 
 Rooms are part of the fight:
+- **Lessons:** the first floor teaches before it tests. The first fight is always one skeleton
+  in a lit room (watch it fall, rattle and rise, and smash the bones); the next room adds a rat,
+  a second attacker arriving while the bones are down. Nothing waits nearer the start.
 - **Locks:** champion rooms and the stairs arena seal their doorways with a violet field while
-  their enemies live. Bone piles count, so smash them.
+  their enemies live. Bone piles count, so smash them; the HUD's counters count them too.
 - **Ambushes:** crypts hide skeletons as bone piles that rise when you come near. Smashing one
   first ends it in a hit.
 - **Spike traps:** they fire in waves or checkers, glint before they rise, and hurt enemies too,
@@ -129,12 +142,12 @@ At the time of writing, over 60 whole runs each, the deepest floor reached was:
 
 | Bot | Mean (95% CI) | Floor 1 cleared | Timeouts |
 |---|---|---|---|
-| Masher | 1.93 (1.80–2.06) | 83% | 0 |
-| Skilled | 3.10 (2.81–3.39) | 98% | 1 (run 16, floor 6) |
-| Expert | 3.23 (2.99–3.47) | 100% | 0 |
+| Masher | 1.95 (1.77–2.13) | 77% | 0 |
+| Skilled | 2.90 (2.65–3.15) | 97% | 1 (run 19, floor 3) |
+| Expert | 3.37 (3.13–3.60) | 98% | 0 |
 
-Rolling away from tells clearly beats mashing. Reading their timing is ahead on average, but
-the expert's interval overlaps the skilled bot's, so that gap isn't established yet.
+Rolling away from tells clearly beats mashing. Reading their timing is ahead on average, and the
+expert's interval now only just touches the skilled bot's, but that gap isn't established yet.
 
 URL options:
 - `?seed=7` fixes the run;

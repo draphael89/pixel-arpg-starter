@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import '../src/art/index.js';
 import { buildFloor, bakeFloor } from '../src/world/bake.js';
 import { createSim, ATTACKS, ROLL, HEAVY, PLAYER_HP } from '../src/game/sim.js';
-import { ENEMY_TYPES } from '../src/game/enemies.js';
+import { ENEMY_TYPES, LANE_W } from '../src/game/enemies.js';
 import { createPlayer } from '../src/game/player.js';
 import { createInput } from '../src/engine/input.js';
 
@@ -99,7 +99,7 @@ Every colour on an actor means one thing, so a fight reads at a glance:
 | a **crimson rim** round an enemy | it is winding up an attack at you |
 | its inside turning **hot amber** | the second half of the windup: the hit is close |
 | a **glint** (a small star) on its weapon or hands | the attack lands in about 10 ticks: roll now, or through it |
-| a **crimson mark** on the floor, dashed and then solid | where a brute's attack will land: a ring for its slam, a lane for its charge (it goes solid as the strike nears). Quick attacks (a sword lunge, a bite) get no mark: a crowd would bury the floor in them |
+| a **crimson mark** on the floor, dashed and then solid | where a brute's attack will land: a ring for its slam, a lane for its charge (it goes solid as the strike nears). The lane is the charge itself played ahead, drawn at the brute's body width (${LANE_W} px either side) along the exact path it will run, round any corner it will slide past and up to the wall it will hit: feet inside the rails are hit, feet outside are not. Quick attacks (a sword lunge, a bite) get no mark: a crowd would bury the floor in them |
 | a **white flash** on an enemy | you hit it |
 | a **steel clink** with no stagger | the hit landed but the enemy is committed (armoured) and its attack still comes |
 | **teal** trails, sparks and light | yours: the hero's colour |
@@ -114,6 +114,10 @@ recovery is the rest of the move.
 | Move | Startup | Active | Recovery | Cancels | Damage | Reach | Hitstop |
 |---|---|---|---|---|---|---|---|
 ${hero.map((h) => `| ${h.move} | ${h.startup} | ${h.active} | ${h.recovery} | ${h.cancel} | ${h.dmg} | ${h.reach} | ${h.hitstop} |`).join('\n')}
+
+The game freezes (hitstop) and the camera kicks only for blows the hero lands or takes where the
+player can see them; a blow anywhere else, or from a spike trap, freezes just its victim. A slash
+freezes ${ATTACKS[0].hitstop} ticks, a broken shield 10, and a heavy that finishes an enemy 11.
 
 Health ${PLAYER_HP}. A hit costs the hero ${'14'} ticks of stagger and gives ${'50'} ticks of invulnerability.
 The heavy charges to level 1 at ${HEAVY.levels[0]} ticks and level 2 at ${HEAVY.levels[1]}; a charged heavy breaks

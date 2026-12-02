@@ -6,6 +6,7 @@
 import { RAMPS, rampAt } from '../engine/palette.js';
 import { rand01 } from '../engine/rng.js';
 import { GROUND_Y } from '../art/pieces/creature.js';
+import { laneSide } from './physics.js';
 import { drawText, textWidth } from './font.js';
 
 const step = (ramp, i) => { const r = RAMPS[ramp]; return r[Math.max(0, Math.min(r.length - 1, Math.round(i)))]; };
@@ -141,14 +142,19 @@ export function createFx(rng, seed) {
         }
       }
       for (const r of fx.rings) {
-        if (!r.lane) continue;
-        // a lane: two dashed rails the body's width apart, along the charge or lunge, filling as it nears
-        const cx = Math.cos(r.ang), cy = Math.sin(r.ang) * GROUND_Y, nx = -Math.sin(r.ang) * 4, ny = Math.cos(r.ang) * 4 * GROUND_Y;
-        for (let q = 6; q <= r.r; q += 1) {
+        if (!r.lane || !r.geo) continue;
+        // a charge lane: two rails at the lane's own half-width either side of the path the charge
+        // will run (src/game/physics.js), in plain world pixels like the movement itself, so a foot
+        // inside the rails is hit and a foot outside is not. Dashed at first, solid as it nears;
+        // once the charge runs, only the stretch still ahead of the body is drawn
+        const L = r.geo, c0 = Math.cos(L.ang), s0 = Math.sin(L.ang);
+        for (let q = Math.max(2, Math.ceil(r.from ?? 0)); q <= L.len; q += 1) {
           if (((q >> 1) & 1) && (r.p ?? 0) < 0.6) continue;
-          const lit = q / r.r <= (r.p ?? 0) + 0.15, c = step(r.ramp, r.i + (lit ? 1 : 0));
-          put(ground, r.x + cx * q + nx, r.y + cy * q + ny, c, 0, (r.e ?? 0.4) * (lit ? 1.4 : 1));
-          put(ground, r.x + cx * q - nx, r.y + cy * q - ny, c, 0, (r.e ?? 0.4) * (lit ? 1.4 : 1));
+          const lit = q / L.len <= (r.p ?? 0) + 0.15, c = step(r.ramp, r.i + (lit ? 1 : 0)), side = laneSide(L, q);
+          for (const k of [-1, 1]) {
+            const off = side + k * L.w;
+            put(ground, L.x + c0 * q - s0 * off, L.y + s0 * q + c0 * off, c, 0, (r.e ?? 0.4) * (lit ? 1.4 : 1));
+          }
         }
       }
       for (const p of fx.particles) {
@@ -239,6 +245,16 @@ export function createFx(rng, seed) {
  * body and a 1 px halo, fully emissive.
  * @param {import('../engine/pixelbuf.js').PixelBuf} buf
  */
+/** a halo on the floor round something to take: a dashed ellipse that turns slowly */
+export function paintHalo(buf, cam, x, y, r, ramp, hi, t) {
+  const n = Math.round(r * 6);
+  for (let k = 0; k < n; k++) {
+    if (((k + (t >> 3)) % 4) === 3) continue;
+    const a = (k / n) * Math.PI * 2, X = Math.round(x - cam.x + Math.cos(a) * r), Y = Math.round(y - cam.y + Math.sin(a) * r * GROUND_Y);
+    if (X >= 0 && Y >= 0 && X < buf.w && Y < buf.h) buf.put(X, Y, { c: step(ramp, hi - ((k + (t >> 3)) % 4 === 0 ? 0 : 1)), h: 0, e: 0.8, n: [0, 0] });
+  }
+}
+
 export function paintOrb(buf, cam, x, y, z, r, ramp, hi) {
   const cx = x - cam.x, cy = y - cam.y - z;
   for (let j = -r - 1; j <= r + 1; j++) for (let i = -r - 1; i <= r + 1; i++) {

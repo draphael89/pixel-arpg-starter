@@ -10,8 +10,8 @@ import { createRng, hashInts } from '../engine/rng.js';
 import { STEP } from '../engine/loop.js';
 import { TILE } from '../art/pieces/dungeon/tiles.js';
 import { createFx } from './fx.js';
-import { ENEMY_TYPES, ALIVE, eliteScale } from './enemies.js';
-import { moveBody, facingOf, angleOf, angDiff } from './physics.js';
+import { ENEMY_TYPES, ALIVE, PRESENT, eliteScale } from './enemies.js';
+import { moveBody, facingOf, angleOf, angDiff, laneFrom, onLane } from './physics.js';
 import { GROUND_Y } from '../art/pieces/creature.js';
 import { TRAP } from '../world/floorgen.js';
 
@@ -38,10 +38,20 @@ export const ROLL = { dur: 17, iframes: 12, speed: [230, 70], cooldown: 12 };
  * and a roll cancels it.
  */
 export const HEAVY = {
-  levels: [18, 42], dmg: [13, 22, 34], dur: 30, act: [5, 8], cancel: 15, reach: 31, arc: 1.0, aoe: 15, land: 16,
+  levels: [18, 42], dmg: [13, 22, 34], dur: 30, act: [5, 8], cancel: 15, reach: 31, arc: 1.0, aoe: 15, land: 16, landY: 0.8,
   knock: [180, 240, 320], hitstop: [5, 7, 9], trauma: [0.22, 0.32, 0.45], poise: 3, crawl: 0.33,
 };
 export const PLAYER_HP = 100;
+/**
+ * Boons: what a champion's chest offers, one of two, kept for the rest of the run. Each builds
+ * on a move you already have, so the next mixed squad becomes a chance to use it.
+ */
+export const BOONS = [
+  { id: 'pierce', name: 'PIERCING PARRY', blurb: 'PARRIED BOLTS FLY ON', ramp: 'arcane', hi: 4, light: 0x5fd0c0 },
+  { id: 'quake', name: 'WIDE SMASH', blurb: 'FULL HEAVIES STAGGER ALL', ramp: 'moss', hi: 3, light: 0x9fd060 },
+];
+/** a full-charge heavy's shockwave with the wide smash boon, px */
+export const QUAKE_AOE = 30;
 const PFEET = { hw: 4, up: 4, down: 1 };
 /** props a hit breaks (or opens), and the param that records it */
 const BREAKABLE = { 'dungeon.urn': 'broken', 'dungeon.barrel': 'broken', 'dungeon.crate': 'broken', 'dungeon.chest': 'open' };
@@ -60,7 +70,7 @@ export function createSim(o) {
 
   let uid = 1, swingIds = 1;
   const tokens = new Set();
-  /** @type {any[]} */ let enemies = [], projectiles = [], pickups = [];
+  /** @type {any[]} */ let enemies = [], projectiles = [], pickups = [], relics = [];
   let floor = null, layer = null, props = [], lights = [], traps = [], altars = [];
   let flow = null, flowTile = -1;
 
@@ -85,6 +95,7 @@ export function createSim(o) {
     get enemies() { return enemies; },
     get projectiles() { return projectiles; },
     get pickups() { return pickups; },
+    get relics() { return relics; },
     get floor() { return floor; },
 
     /** take over a baked floor: spawn its enemies, place the player at the start */
@@ -93,7 +104,8 @@ export function createSim(o) {
       traps = props.filter((s) => s.trap); altars = props.filter((s) => s.art === 'dungeon.altar');
       sim.depth = depth; sim.state = 'play'; sim.hitstop = 0; sim.dirty = null; sim.sealMsg = 0; sim.banner = null; sim.locked = null; sim.slowmo = 0;
       tokens.clear();
-      enemies = []; projectiles = []; pickups = [];
+      enemies = []; projectiles = []; pickups = []; relics = []; sim.nearRelic = null;
+      player.boons ??= {};
       fx.clear();
       for (const s of floor.spawns ?? []) {
         const def = ENEMY_TYPES[s.type];
@@ -131,6 +143,7 @@ export function createSim(o) {
       updatePickups();
       updateTraps();
       updateLocks();
+      updateRelics(input);
       updateAltars(input);
       updateStairs();
       if (sim.banner && ++sim.banner.t > 150) sim.banner = null;
@@ -185,6 +198,17 @@ export function createSim(o) {
   const event = (type, a, extra) => sim.events.push({ type, x: a?.x ?? 0, y: a?.y ?? 0, ...extra });
   const dist = (a, b) => Math.hypot(b.x - a.x, (b.y - a.y) / HIT_Y);
   const angleTo = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+
+  // what the camera shows (game.js cameraTarget on a 480x270 view: centred 12 px above the
+  // hero's feet, clamped to the floor). A global freeze or camera shake is spent only on what
+  // the player can see: a freeze they can't account for reads as input lag.
+  const VIEW_W = 480, VIEW_H = 270;
+  function seen(x, y, pad = 8) {
+    const W = floor ? floor.w * TILE : VIEW_W, H = floor ? floor.h * TILE : VIEW_H;
+    const cx = Math.max(0, Math.min(W - VIEW_W, Math.round(player.x - VIEW_W / 2)));
+    const cy = Math.max(0, Math.min(H - VIEW_H, Math.round(player.y - 12 - VIEW_H / 2)));
+    return x >= cx - pad && x < cx + VIEW_W + pad && y >= cy - pad && y < cy + VIEW_H + pad;
+  }
 
   /** sight: walls block it, props don't */
   function los(a, b) {
@@ -289,7 +313,7 @@ export function createSim(o) {
 
   // ---- the context enemy behaviours see ---------------------------------------------------
   const c = {
-    player, rng, fx,
+    player, rng, fx, seen,
     get tick() { return sim.tick; },
     dist, angleTo, los, clearPath,
     go(e, state) { e.state = state; e.st = 0; e.direct = false; },
@@ -304,6 +328,27 @@ export function createSim(o) {
     },
     stop(e) { e.tvx = 0; e.tvy = 0; e.direct = false; },
     drive(e, ang, speed) { e.tvx = Math.cos(ang) * speed; e.tvy = Math.sin(ang) * speed; e.direct = true; },
+    /**
+     * The lane a charge will run from where e stands: the charge's own movement played ahead
+     * (`speedAt(tick)` px/s for up to `ticks` ticks, sliding round clipped corners, stopping
+     * where it crashes), `w` px either side of its path
+     */
+    planLane(e, ang, speedAt, ticks, w) {
+      const b = { x: e.x, y: e.y }, pts = [{ x: b.x, y: b.y }];
+      for (let t = 1; t <= ticks; t++) {
+        const sp = speedAt(t), r = moveBody(b, Math.cos(ang) * sp * STEP, Math.sin(ang) * sp * STEP, e.def.feet, solidAt);
+        pts.push({ x: b.x, y: b.y });
+        if ((r.hitX || r.hitY) && sp > 60) break;
+      }
+      return laneFrom(pts, ang, w, e.def.radius + 4);
+    },
+    /** the charge's blow: lands while the hero stands inside the lane, level with the charger's body */
+    laneStrike(e, lane, o) {
+      if (player.state === 'dead') return false;
+      const me = onLane(lane, e.x, e.y), h = onLane(lane, player.x, player.y);
+      if (!me || !h || h.off > lane.w || h.q < me.q - lane.w || h.q > me.q + e.def.radius + 4) return false;
+      return hurtPlayer(o.dmg, angleTo(e, player), o.knock, e);
+    },
     driveXY(e, dx, dy, speed) { const l = Math.hypot(dx, dy) || 1; e.tvx = (dx / l) * speed; e.tvy = (dy / l) * speed; e.direct = false; },
     /** walk toward the player, flanking `flank` px off to one side when close */
     chase(e, speed, flank) {
@@ -361,7 +406,7 @@ export function createSim(o) {
       fx.burst(x, y, 1, { n: 10, ramp: 'earth', i: [1, 3], speed: [1.5, 3], up: [0.2, 0.8], life: [10, 20], stain: true });
       fx.light(x, y, 8, 70, 0xffb070, 1.4, 10);
       const pd = Math.hypot(player.x - x, player.y - y);
-      fx.addTrauma(Math.max(0.2, 0.65 - pd / 300));
+      if (seen(x, y)) fx.addTrauma(Math.max(0.2, 0.65 - pd / 300));
       event('slam', { x, y });
       const dx = (player.x - x) / r, dy = (player.y - y) / (r * GROUND_Y);
       if (dx * dx + dy * dy <= 1) hurtPlayer(dmg, Math.atan2(player.y - y, player.x - x), knock, e);
@@ -395,7 +440,7 @@ export function createSim(o) {
       hp: sc.hp, maxHp: sc.hp, dmg: sc.dmg, speed: sc.speed, poiseLeft: def.poise,
       state: 'idle', st: rng.int(0, 79), ang: rng.range(0, Math.PI * 2), facing: rng.int(0, 7), frame: 0, walked: 0, moving: false,
       flash: 0, flashColor: [1, 1, 1], cd: rng.int(20, 60), blinkCd: 0, chargeCd: 90, spin: rng.chance(0.5) ? 1 : -1, flank: rng.range(0, Math.PI * 2),
-      hurtT: 0, wallHit: false, swung: false, ring: null, alerted: false, removed: false, dissolve: 0, lastSwing: 0,
+      hurtT: 0, freeze: 0, wallHit: false, swung: false, ring: null, alerted: false, removed: false, dissolve: 0, lastSwing: 0,
       room: s.room ?? -1, trapHit: -1,
     };
     enemies.push(e);
@@ -515,16 +560,18 @@ export function createSim(o) {
         break;
       }
       case 'heavy': {
-        const lv = p.chargeLv, H = { ...HEAVY, dmg: HEAVY.dmg[lv], knock: HEAVY.knock[lv], hitstop: HEAVY.hitstop[lv], trauma: HEAVY.trauma[lv], heavy: true, shieldBreak: lv > 0 };
+        // the wide smash boon: a full charge throws its shockwave twice as far and staggers all it catches
+        const lv = p.chargeLv, wide = lv === 2 && !!player.boons?.quake;
+        const H = { ...HEAVY, dmg: HEAVY.dmg[lv], knock: HEAVY.knock[lv], hitstop: HEAVY.hitstop[lv], trauma: HEAVY.trauma[lv], heavy: true, shieldBreak: lv > 0, aoe: wide ? QUAKE_AOE : HEAVY.aoe, stagger: wide };
         if (p.st >= 1 && p.st <= H.act[0] && !nearestWithin(12)) moveBody(p, Math.cos(p.ang) * 1.6, Math.sin(p.ang) * 1.6, PFEET, solidAt);
         kick();
         if (p.st === H.act[0]) {
           // the blade lands: a shockwave, a dust ring and a crack in the floor
-          const lx = p.x + Math.cos(p.ang) * H.land, ly = p.y + Math.sin(p.ang) * H.land * 0.8;
+          const lx = p.x + Math.cos(p.ang) * H.land, ly = p.y + Math.sin(p.ang) * H.land * H.landY;
           fx.burst(lx, ly, 1, { n: 16 + lv * 8, ramp: 'stone', i: [2, 5], speed: [0.8, 2.4], up: [0.6, 2], life: [16, 30], g: 0.12 });
           fx.burst(lx, ly, 2, { n: 8 + lv * 4, ramp: 'arcane', i: [4, 5], speed: [1.8, 3.4], up: [0.2, 1], life: [5, 9], e: 1, streak: 2.6, g: 0.06 });
           fx.impact(lx, ly, 2, { r: 14 + lv * 4, dur: 8, ramp: 'arcane', hi: 5, core: 0xece4cf });
-          fx.ring({ x: lx, y: ly, r: H.aoe + 4, ramp: 'arcane', i: 4, e: 0.8, steady: true, ttl: 6 });
+          fx.ring({ x: lx, y: ly, r: H.aoe + 4, ramp: wide ? 'moss' : 'arcane', i: wide ? 3 : 4, e: 0.8, steady: true, ttl: wide ? 10 : 6 });
           fx.light(lx, ly, 6, 60 + lv * 20, 0x9fe8dc, 1.2 + lv * 0.4, 8);
           fx.addTrauma(H.trauma); fx.push(p.ang, 3 + lv);
           if (lv > 0) stamp('dungeon.rubble', { count: 2 + lv }, lx, ly + 4);
@@ -596,15 +643,22 @@ export function createSim(o) {
     }
   }
 
+  /**
+   * A blow on an enemy. Only the hero's own blows, landed where the player can see them, freeze
+   * the game and kick the camera; anything else (a spike, a blow off-screen) freezes and shakes
+   * the victim alone.
+   */
   function hitEnemy(e, A) {
     const ang = angleTo(player, e), hx = (e.x + player.x * 0.4) / 1.4, hy = (e.y + player.y * 0.4) / 1.4, hz = e.def.height * 0.55;
+    const felt = !A.trap && seen(e.x, e.y);
+    const freeze = (n, trauma) => { if (felt) { sim.hitstop = Math.max(sim.hitstop, n); fx.addTrauma(trauma); } else e.freeze = Math.max(e.freeze ?? 0, n); };
     if (e.state === 'pile' || e.state === 'rise') {
       // smashing the bones before they rise puts the skeleton down for good
       fx.burst(e.x, e.y, 3, { n: 24, ramp: 'bone', i: [0, 2], speed: [0.8, 2.6], up: [1, 2.6], life: [22, 40], g: 0.14, size: 1 });
       fx.burst(e.x, e.y, 3, { n: 6, ramp: 'ember', i: [4, 6], speed: [0.6, 1.6], life: [8, 14], e: 1 });
       stamp('dungeon.bones', { count: 4, skull: true }, e.x, e.y + 2);
       e.state = 'dead'; e.st = 0; e.removedAt = 1;
-      sim.kills++; sim.hitstop = Math.max(sim.hitstop, 5); fx.addTrauma(0.28);
+      sim.kills++; freeze(5, 0.28);
       fx.number(e.x, e.y, 14, 'SHATTER', 'info');
       event('shatter', e); dropHeal(e.x, e.y, 0.3);
       return;
@@ -617,13 +671,14 @@ export function createSim(o) {
       fx.burst(hx, hy, hz, { n: 18, ramp: 'earth', i: [1, 3], speed: [1, 2.6], up: [0.6, 1.8], life: [16, 30], ang, spread: 1.2 });
       fx.burst(hx, hy, hz, { n: 10, ramp: 'stone', i: [4, 6], speed: [1.6, 3.2], up: [0.3, 1], life: [5, 9], e: 1, ang, spread: 0.9, streak: 3 });
       fx.number(e.x, e.y, e.def.height + 4, 'SHIELD BROKEN', 'info');
+      freeze(10, 0.4);   // the full freeze: a shield breaking is a moment worth stopping for
       event('shieldbreak', e);
     } else if (e.def.shield && e.elite && facing && !e.shieldBroken) {
       fx.burst(hx, hy, hz, { n: 9, ramp: 'ember', i: [4, 6], speed: [0.8, 2.2], life: [6, 12], e: 1, ang: ang + Math.PI, spread: 1 });
       fx.number(e.x, e.y, e.def.height, 'BLOCK', 'block');
       player.kvx = -Math.cos(ang) * 120; player.kvy = -Math.sin(ang) * 120;
       e.flash = 3; e.flashColor = [0.8, 0.85, 1]; e.cd = Math.min(e.cd, 6); e.ang = angleTo(e, player);
-      sim.hitstop = Math.max(sim.hitstop, 4); fx.addTrauma(0.12);
+      freeze(4, 0.12);
       event('block', e);
       return;
     }
@@ -647,7 +702,11 @@ export function createSim(o) {
       fx.glint(e.x, e.y, e.def.height * 0.6, { ramp: 'stone', hi: 6, size: 3, dur: 6 });
       event('armor', e);
     }
-    if (e.poiseLeft <= 0 && canStagger && e.hp > 0) {
+    // the wide smash staggers anything not already mid-swing, armoured windups included; a swing
+    // already under way (a lunge, a bite, a charge) still goes through
+    const wideStagger = A.stagger && !['attack', 'dart', 'charge', 'smash', 'blink'].includes(e.state);
+    if (wideStagger) e.poiseLeft = 0;
+    if (e.poiseLeft <= 0 && (canStagger || wideStagger) && e.hp > 0) {
       if (e.ring) { e.ring.done = true; e.ring = null; }
       e.state = 'hurt'; e.st = 0; e.direct = false; e.poiseLeft = e.def.poise;
     }
@@ -657,15 +716,14 @@ export function createSim(o) {
     fx.burst(hx, hy, hz, { n: big ? 8 : 4, ramp: 'arcane', i: [4, 5], fade: 2, speed: big ? [1.8, 3.6] : [1.4, 2.8], up: [0.3, 1.2], life: [5, 9], e: 1, ang, spread: 0.55, streak: big ? 3.2 : 2, g: 0.08 });
     if (big) fx.impact(hx, hy, hz, { r: A.heavy ? 16 : crit ? 13 : 11, dur: crit || A.heavy ? 8 : 6, ramp: 'arcane', hi: 5, core: 0xece4cf });
     else fx.cross(hx, hy, hz, ang, { len: 6 });
-    fx.push(ang, big ? 3 : 2);
+    if (felt) fx.push(ang, big ? 3 : 2);
     e.shakeT = A.hitstop + (crit ? 2 : 0); e.shakeDir = ang;
     if (!A.trap) { sim.streak++; sim.streakT = 110; sim.best = Math.max(sim.best, sim.streak); }
     gore(e, hx, hy, hz, ang, crit ? 10 : 6);
     fx.light(hx, hy, hz + 4, big ? 36 : 26, 0x9fe8dc, big ? 1.3 : 0.9, 5);
-    sim.hitstop = Math.max(sim.hitstop, A.hitstop + (crit ? 2 : 0));
-    fx.addTrauma(A.trauma + (crit ? 0.12 : 0));
+    freeze(A.hitstop + (crit ? 2 : 0), A.trauma + (crit ? 0.12 : 0));
     event('hit', e, { crit, heavy: !!A.heavy, trap: !!A.trap });
-    if (e.hp <= 0) kill(e, ang);
+    if (e.hp <= 0) kill(e, ang, A, felt);
   }
 
   function gore(e, x, y, z, ang, n) {
@@ -675,8 +733,10 @@ export function createSim(o) {
     else fx.burst(x, y, z, { n, ramp: 'blood', i: [0, 2], speed: [0.8, 2.2], up: [0.6, 1.8], life: [20, 40], ang, spread: 1, stain: true });
   }
 
-  function kill(e, ang) {
-    sim.hitstop = Math.max(sim.hitstop, 8); fx.addTrauma(0.36);
+  function kill(e, ang, A, felt) {
+    // a heavy that finishes an enemy gets the longest freeze; an unseen death freezes only itself
+    if (felt) { sim.hitstop = Math.max(sim.hitstop, A.heavy ? 11 : 8); fx.addTrauma(A.heavy ? 0.5 : 0.36); }
+    else e.freeze = Math.max(e.freeze ?? 0, 8);
     fx.impact(e.x, e.y, e.def.height * 0.5, { r: 18, dur: 9, ramp: e.def.gore === 'hex' ? 'hex' : 'blood', hi: e.def.gore === 'hex' ? 5 : 2, core: 0xece4cf });
     fx.burst(e.x, e.y, e.def.height * 0.5, { n: 8, ramp: 'arcane', i: [4, 5], speed: [2, 3.8], up: [0.3, 1.4], life: [6, 10], e: 1, ang, spread: 0.8, streak: 3.5, g: 0.08 });
     e.shakeT = 8; e.shakeDir = ang;
@@ -742,7 +802,11 @@ export function createSim(o) {
       // a chest stays put and spills its loot: health, and a burst of gold
       fx.burst(cx, cy - 4, 8, { n: 18, ramp: 'ember', i: [4, 6], speed: [0.4, 1.4], up: [1.4, 2.8], life: [22, 36], e: 0.9, g: 0.12 });
       fx.light(cx, cy - 6, 12, 70, 0xffc070, 1.6, 30);
-      for (let k = 0; k < 3; k++) dropHeal(cx, cy, 1);
+      // a heal, and a choice: one of the boons you don't have yet, the other crumbling when you
+      // take it. With both already yours the chest pays out healing instead
+      const offer = BOONS.filter((b) => !player.boons?.[b.id]);
+      for (let k = 0; k < (offer.length ? 1 : 3); k++) dropHeal(cx, cy, 1);
+      placeRelics(s.tx, s.ty, offer);
       const L = def.light?.(s.params);
       if (L) lights.push({ x: cx + L.dx, y: s.ty * TILE + 14 + L.dy, z: L.z ?? 20, radius: L.radius, color: L.color, intensity: L.intensity, flicker: L.flicker ?? 0 });
       event('chest', { x: cx, y: cy });
@@ -766,6 +830,8 @@ export function createSim(o) {
   function updateEnemy(e) {
     if (e.removed) return;
     e.px = e.x; e.py = e.y;
+    // a local hitstop: this enemy alone holds still (a blow the player didn't land, or can't see)
+    if (e.freeze > 0) { e.freeze--; return; }
     e.st++;
     if (e.flash > 0) e.flash--;
     if (e.cd > 0) e.cd--;
@@ -777,7 +843,7 @@ export function createSim(o) {
     if (e.state === 'dead') { e.dissolve = Math.min(1, e.st / 20); if (e.st >= 20) e.removed = true; return; }
     // far away and unaware: asleep
     if (!e.alerted && e.state === 'idle' && Math.hypot(e.x - player.x, e.y - player.y) > 360) return;
-    if (player.state === 'dead' && ALIVE(e)) c.stop(e);
+    if (player.state === 'dead' && ALIVE(e)) { c.stop(e); if (e.ring) { e.ring.done = true; e.ring = null; } }
     else e.def.think(e, c);
     if (ALIVE(e) && e.poiseLeft < e.def.poise && sim.tick % 6 === 0) e.poiseLeft = Math.min(e.def.poise, e.poiseLeft + 1);
 
@@ -833,14 +899,53 @@ export function createSim(o) {
         }
       } else {
         for (const e of enemies) {
-          if (e.removed || !ALIVE(e) || Math.hypot(e.x - b.x, (e.y - b.y) / HIT_Y) > b.r + e.def.radius) continue;
+          if (e.removed || !ALIVE(e) || b.hit === e.uid || Math.hypot(e.x - b.x, (e.y - b.y) / HIT_Y) > b.r + e.def.radius) continue;
           hitEnemy(e, { dmg: b.dmg, knock: 140, hitstop: 4, trauma: 0.2 });
+          // the piercing parry: the first enemy doesn't stop it
+          if (player.boons?.pierce && b.hit === undefined) { b.hit = e.uid; fx.burst(b.x, b.y, b.z, { n: 6, ramp: 'arcane', i: [4, 5], speed: [0.6, 1.4], life: [6, 10], e: 1 }); break; }
           pop(); break;
         }
       }
       if (b.life <= 0 && !b.popped) pop();
     }
     projectiles = projectiles.filter((b) => b.life > 0);
+  }
+
+  /** a chest's offer: one relic per boon on open floor beside the chest, at least two tiles apart */
+  function placeRelics(tx, ty, offer) {
+    const cells = [];
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = tx + dx, y = ty + dy, d = Math.hypot(dx, dy);
+      if (d < 1.5 || d > 3.2 || solidAt(x, y) || props.some((p) => p.tx === x && p.ty === y && (p.blocks || p.trap))) continue;
+      if (floor.region && floor.region[y * floor.w + x] !== floor.region[ty * floor.w + tx]) continue;   // in the chest's own room
+      cells.push([x, y, d]);
+    }
+    cells.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
+    const group = tx * 1000 + ty, took = [];
+    for (const b of offer) {
+      const c = cells.find(([x, y]) => took.every(([u, v]) => Math.hypot(x - u, y - v) >= 2));
+      if (!c) break;
+      took.push(c);
+      relics.push({ x: c[0] * TILE + 8, y: c[1] * TILE + 12, kind: b.id, boon: b, group, t: 0 });
+      fx.burst(c[0] * TILE + 8, c[1] * TILE + 12, 6, { n: 10, ramp: b.ramp, i: [b.hi - 2, b.hi], speed: [0.3, 1], up: [0.6, 1.6], life: [14, 26], e: 1, g: 0.02 });
+    }
+  }
+
+  /** relics wait to be taken: stand by one and press interact; the rest of its chest's offer crumbles */
+  function updateRelics(input) {
+    sim.nearRelic = null;
+    let best = 16;
+    for (const r of relics) { r.t++; const d = Math.hypot(player.x - r.x, player.y - r.y); if (d < best) { best = d; sim.nearRelic = r; } }
+    const r = sim.nearRelic;
+    if (!r || player.state === 'dead' || !input.pressed('interact')) return;
+    player.boons[r.kind] = true;
+    for (const o of relics) if (o.group === r.group && o !== r) fx.burst(o.x, o.y, 4, { n: 14, ramp: 'stone', i: [1, 3], speed: [0.3, 1.2], up: [0.4, 1.4], life: [16, 30], g: 0.1 });
+    relics = relics.filter((o) => o.group !== r.group);
+    sim.nearRelic = null;
+    fx.burst(player.x, player.y, 10, { n: 22, ramp: r.boon.ramp, i: [r.boon.hi - 2, r.boon.hi], speed: [0.4, 1.4], up: [0.8, 2.2], life: [18, 32], e: 1, g: -0.01 });
+    fx.light(player.x, player.y, 16, 90, r.boon.light, 1.8, 30);
+    sim.banner = { text: r.boon.name, t: 0, tone: 'arcane' };
+    event('boon', player, { kind: r.kind });
   }
 
   function updatePickups() {
@@ -862,8 +967,7 @@ export function createSim(o) {
   }
 
   // ---- room mechanics -------------------------------------------------------------------
-  /** still in the fight: alive, or bones that will rise again */
-  const present = (e) => !e.removed && (ALIVE(e) || e.state === 'pile' || e.state === 'rise' || e.state === 'die');
+  const present = PRESENT;
 
   /** spike traps: down, a warning, then up for a moment, in waves; they hurt anything standing on them */
   function updateTraps() {
@@ -930,6 +1034,7 @@ export function createSim(o) {
   /** a lit altar heals once when you pray at it (interact) */
   function updateAltars(input) {
     sim.nearAltar = null;
+    if (sim.nearRelic) return;
     for (const s of altars) {
       if (!s.params.lit) continue;
       const cx = s.x + s.buf.w / 2, cy = s.sortY;
@@ -959,7 +1064,7 @@ export function createSim(o) {
       const { tx, ty } = floor.stairs, x = tx * TILE + 16, y = ty * TILE + 16;
       fx.burst(x, y, 2, { n: 30, ramp: 'arcane', i: [2, 5], speed: [0.4, 1.4], up: [1, 2.6], life: [24, 44], e: 1, g: 0.03 });
       fx.light(x, y, 20, 120, 0x5fd0c0, 2, 40);
-      fx.addTrauma(0.2);
+      if (seen(x, y)) fx.addTrauma(0.2);
       sim.sealMsg = 150;
       event('unseal', { x, y });
     }

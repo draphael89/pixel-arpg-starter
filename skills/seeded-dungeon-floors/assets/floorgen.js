@@ -56,6 +56,8 @@ export const ENCOUNTERS = [...new Set(SQUADS.flatMap((q) => q.members.map((m) =>
  */
 export const BEATS = { start: 0, intro: 0.7, build: 1, champion: 1.5, rest: 0, climax: 1.5, side: 0.85 };
 const TRAP = { period: 150, warn: 90, up: 114 };
+/** a prop that lights its room */
+const LIGHTS_UP = (p) => ((p.art === 'dungeon.brazier' || p.art === 'dungeon.torch') && p.params?.lit) || p.art === 'dungeon.candles';
 export { TRAP };
 
 /**
@@ -207,6 +209,13 @@ export function generateFloor(seed, o = {}) {
   rooms.forEach((r, ri) => { r.beat = ri === 0 ? 'start' : r === far ? 'climax' : mid.includes(ri) ? 'build' : 'side'; });
   if (mid.length >= 2) rooms[mid[mid.length - 1]].beat = 'rest';
   mid.slice(0, Math.max(1, Math.round(mid.length * 0.4))).forEach((ri) => { if (rooms[ri].beat === 'build') rooms[ri].beat = 'intro'; });
+  // the first floor teaches before it tests: the first room on the path is a lit duel with one
+  // skeleton (watch it fall, rattle and rise; smash the bones), the next adds a rat, a second
+  // attacker arriving while the bones are down
+  if (depth === 0 && mid.length) {
+    rooms[mid[0]].lesson = 'duel';
+    if (mid.length >= 3 && rooms[mid[1]].beat !== 'rest') rooms[mid[1]].lesson = 'pair';
+  }
   if (depth >= 1) {
     const cands = mid.filter((ri) => rooms[ri].beat !== 'rest' && rooms[ri].shape !== 'ring' && rooms[ri].w * rooms[ri].h >= 63);
     const pick = cands.length ? cands.reduce((a, b) => (Math.abs(mid.indexOf(a) / mid.length - 0.6) <= Math.abs(mid.indexOf(b) / mid.length - 0.6) ? a : b)) : -1;
@@ -285,7 +294,7 @@ export function generateFloor(seed, o = {}) {
 
   rooms.forEach((r, ri) => {
     const pr = createRng(hashInts(seed, 0x9a0b, ri));
-    arena = r === far || r.beat === 'champion';
+    arena = r === far || r.beat === 'champion' || !!r.lesson;   // fight rooms keep their floor clear
     const north = northWall(r);
     const takeNorth = () => (north.length ? north.splice(pr.int(0, north.length - 1), 1)[0] : null);
     if (r.theme === 'hall') {
@@ -398,8 +407,26 @@ export function generateFloor(seed, o = {}) {
       since = 0;
     }
   }
+  // the lesson rooms are lit where the fight happens (near the middle, where their skeleton
+  // stands), so the first fight is one you can read. Placed last, from its own seed, so no other
+  // prop moves
+  rooms.forEach((r, ri) => {
+    if (!r.lesson || props.some((p) => LIGHTS_UP(p) && Math.hypot(p.tx - r.cx, p.ty - r.cy) <= 4)) return;
+    const lr = createRng(hashInts(seed, 0x1e55, ri)), ring = [];
+    for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+      const d = Math.hypot(x - r.cx, y - r.cy);
+      if (d >= 1.4 && d <= 4 && free(x, y)) ring.push([x, y, Math.abs(d - 2.5) + lr.range(0, 0.5)]);
+    }
+    ring.sort((a, b) => a[2] - b[2]);
+    for (const [x, y] of ring) if (place('dungeon.brazier', x, y, { lit: true }, true)) return;
+    // no room for a brazier (an eroded cave): candles on the floor near the middle
+    for (const [x, y] of ring) if (place('dungeon.candles', x, y, { count: 4 }, false)) return;
+  });
 
-  const spawns = placeSpawns(seed, depth, rooms, far, start, at, solid, reserved, w);
+  // how far each room is from the start on foot, so the first floor's lessons come first
+  const dStart = bfs(grid, w, h, start.tx, start.ty);
+  const roomDist = rooms.map((r) => { let m = Infinity; for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { const d = dStart[y * w + x]; if (d >= 0 && d < m) m = d; } return m; });
+  const spawns = placeSpawns(seed, depth, rooms, far, start, at, solid, reserved, w, roomDist, dStart);
   return { seed, depth, w, h, grid, solid, region, rooms, start, stairs, props, spawns, sealed: spawns.some((sp) => sp.guard) };
 }
 
@@ -408,13 +435,39 @@ export function generateFloor(seed, o = {}) {
  * spend a danger budget that grows with depth and room size, on the types the room's theme
  * favours. The stairs room always holds guardians, and the stairs stay sealed until they fall.
  */
-function placeSpawns(seed, depth, rooms, stairsRoom, start, at, solid, reserved, w) {
+function placeSpawns(seed, depth, rooms, stairsRoom, start, at, solid, reserved, w, roomDist, dStart) {
   /** @type {Spawn[]} */ const out = [];
   const taken = new Set();
+  const duel = rooms.findIndex((r) => r.lesson === 'duel');
+  /** a lesson room's open cells, nearest its centre first */
+  const lessonCells = (r) => {
+    const cells = [];
+    for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) if (at(x, y) === OPEN && !solid[y * w + x] && !reserved.has(y * w + x)) cells.push([x, y]);
+    return cells.sort((a, b) => Math.hypot(a[0] - r.cx, a[1] - r.cy) - Math.hypot(b[0] - r.cx, b[1] - r.cy));
+  };
+  // how far the duel's skeleton stands from the start: no other room that close holds anyone
+  const duelCell = duel >= 0 ? lessonCells(rooms[duel])[0] : null;
+  const duelDist = duelCell ? dStart[duelCell[1] * w + duelCell[0]] : -1;
   rooms.forEach((r, ri) => {
     if (start.tx >= r.x && start.tx < r.x + r.w && start.ty >= r.y && start.ty < r.y + r.h) return;
     const rng = createRng(hashInts(seed, 0xe7e, ri));
     const guard = r === stairsRoom, beat = r.beat ?? 'build';
+    // nothing waits nearer the start than the first lesson's skeleton
+    if (duelCell && !guard && !r.lesson && roomDist[ri] <= duelDist) return;
+    if (r.lesson) {
+      // a lesson: a fixed cast, standing (not bones), placed toward the middle of the room
+      const cast = r.lesson === 'duel' ? ['skeleton'] : ['skeleton', 'gnawer'];
+      // the second lesson's cast stands farther from the start than the first's skeleton
+      const cells = lessonCells(r).filter(([x, y]) => !taken.has(y * w + x) && (r.lesson === 'duel' || dStart[y * w + x] > duelDist));
+      cast.forEach((type, k) => {
+        // the rat waits at the far side of the room from the skeleton, so it arrives a beat later
+        const cell = k === 0 ? cells[0] : cells.reduce((best, c) => (Math.hypot(c[0] - cells[0][0], c[1] - cells[0][1]) > Math.hypot(best[0] - cells[0][0], best[1] - cells[0][1]) ? c : best), cells[cells.length - 1]);
+        if (!cell) return;
+        taken.add(cell[1] * w + cell[0]);
+        out.push({ type, tx: cell[0], ty: cell[1], elite: false, guard: false, room: ri, ambush: false });
+      });
+      return;
+    }
     if (!guard && beat !== 'champion' && rng.chance(depth === 0 ? 0.25 : 0.12)) return;
     let budget = (2.6 + depth * 1.4 + (r.w * r.h) / 50 + rng.range(-1, 1)) * (BEATS[beat] ?? 1);
     if (guard) budget += 2;

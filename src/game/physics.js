@@ -58,3 +58,34 @@ export const facingOf = (ang) => ((Math.round((Math.PI / 2 - ang) / (Math.PI / 4
 export const angleOf = (facing) => Math.PI / 2 - facing * (Math.PI / 4);
 /** smallest signed difference a - b, in -pi..pi */
 export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
+/**
+ * A charge lane: where a body is about to run, as an origin, a heading, and how far each step
+ * drifts sideways off the heading (a corner slide moves it a pixel or two), `w` px either side
+ * of that centre line, `len` px long. The floor marking and the charge's damage both read the
+ * lane, so the marking is exactly where it hurts.
+ * @typedef {{ x: number, y: number, ang: number, w: number, len: number, along: number[], side: number[] }} Lane
+ */
+
+/** a lane from the planned path's points (one a tick), `front` px past the last for the body's leading edge */
+export function laneFrom(pts, ang, w, front) {
+  const c = Math.cos(ang), s = Math.sin(ang), o = pts[0], along = [], side = [];
+  for (const p of pts) { const dx = p.x - o.x, dy = p.y - o.y; along.push(dx * c + dy * s); side.push(-dx * s + dy * c); }
+  return { x: o.x, y: o.y, ang, w, len: Math.max(...along) + front, along, side };
+}
+
+/** the centre line's sideways offset `q` px along the lane */
+export function laneSide(lane, q) {
+  const { along, side } = lane;
+  if (q <= along[0]) return side[0];
+  for (let i = 1; i < along.length; i++) if (q <= along[i]) { const t = (q - along[i - 1]) / Math.max(1e-6, along[i] - along[i - 1]); return side[i - 1] + (side[i] - side[i - 1]) * t; }
+  return side[side.length - 1];
+}
+
+/** where (x, y) sits on the lane: how far along it, and how far off its centre line; null past either end */
+export function onLane(lane, x, y) {
+  const c = Math.cos(lane.ang), s = Math.sin(lane.ang), dx = x - lane.x, dy = y - lane.y;
+  const q = dx * c + dy * s;
+  if (q < 0 || q > lane.len) return null;
+  return { q, off: Math.abs(-dx * s + dy * c - laneSide(lane, q)) };
+}
