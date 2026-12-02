@@ -3,7 +3,7 @@
 
 import { bakeArt, artLight, getArt } from '../art/registry.js';
 import { WALK_FRAMES } from '../art/pieces/hero/figure.js';
-import { TILE } from '../art/pieces/dungeon/tiles.js';
+import { moveBody } from './physics.js';
 
 export const MOVE = { speed: 84, accel: 900, friction: 1100, stride: 7 };
 const FEET = { hw: 4, up: 4, down: 1 };   // collision box around the feet point
@@ -24,23 +24,9 @@ export function createPlayer() {
       const approach = (v, t) => { const a = (t !== 0 ? MOVE.accel : MOVE.friction) * dt; return v < t ? Math.min(t, v + a) : Math.max(t, v - a); };
       p.vx = approach(p.vx, tx); p.vy = approach(p.vy, ty);
 
-      const blocked = (x, y) => {
-        const x0 = Math.floor((x - FEET.hw) / TILE), x1 = Math.floor((x + FEET.hw - 0.01) / TILE);
-        const y0 = Math.floor((y - FEET.up) / TILE), y1 = Math.floor((y + FEET.down - 0.01) / TILE);
-        for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (solidAt(i, j)) return true;
-        return false;
-      };
-      // move each axis in sub-steps of at most 1 px so fast moves never tunnel
-      const moveAxis = (d, isX) => {
-        const n = Math.ceil(Math.abs(d));
-        for (let k = 0; k < n; k++) {
-          const s = d / n, nx = isX ? p.x + s : p.x, ny = isX ? p.y : p.y + s;
-          if (blocked(nx, ny)) { if (isX) p.vx = 0; else p.vy = 0; return; }
-          p.x = nx; p.y = ny;
-        }
-      };
-      moveAxis(p.vx * dt, true);
-      moveAxis(p.vy * dt, false);
+      const hit = moveBody(p, p.vx * dt, p.vy * dt, FEET, solidAt);
+      if (hit.hitX) p.vx = 0;
+      if (hit.hitY) p.vy = 0;
 
       const sp = Math.hypot(p.vx, p.vy);
       p.moving = sp > 12;
@@ -53,13 +39,19 @@ export function createPlayer() {
       } else { p.frame = 0; p.walked = 0; }
     },
 
-    params() { return { facing: p.facing, frame: p.frame, moving: p.moving }; },
+    /** art params for the current pose: the walk, or whatever the sim set in p.anim (attack, roll, hurt, dead) */
+    params() {
+      const a = p.anim;
+      if (!a || a.pose === 'walk') return { facing: p.facing, frame: p.frame, moving: p.moving };
+      return { facing: p.facing, frame: a.frame ?? 0, moving: false, pose: a.pose, combo: a.combo ?? 0, turn: a.turn ?? 0 };
+    },
 
-    /** baked figure for the current pose (cached: 8 facings x 4 frames x 2) */
+    /** baked figure for the current pose (cached per facing, frame and pose) */
     pose() {
-      const key = `${p.facing}:${p.frame}:${p.moving ? 1 : 0}`;
+      const pr = p.params();
+      const key = `${pr.facing}:${pr.frame}:${pr.moving ? 1 : 0}:${pr.pose ?? 'walk'}:${pr.combo ?? 0}:${pr.turn ?? 0}`;
       let buf = cache.get(key);
-      if (!buf) { buf = bakeArt(p.art, p.params(), 1); cache.set(key, buf); }
+      if (!buf) { buf = bakeArt(p.art, pr, 1); cache.set(key, buf); }
       return { key, buf, anchor: getArt(p.art).anchor };
     },
 

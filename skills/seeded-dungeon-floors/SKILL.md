@@ -13,7 +13,8 @@ bug, a bot can play thousands of floors, and the art on each floor stays stable.
 - `floorgen.js`: layout, props, validation, BFS;
 - `bake.js`: layers, sprites, lights, and transfer packing;
 - `bake.worker.js`;
-- the art it bakes (`tiles.js`, `props.js`, `brazier.js`, registered by `art-index.js`);
+- the art it bakes (`tiles.js`, `props.js`, `brazier.js`, `furniture.js`, `wallmounts.js`,
+  `decals.js`, registered by `art-index.js`);
 - the shared `pixelbuf.js`, `palette.js`, `rng.js` and `registry.js`.
 
 Try it, from this skill's `assets/` folder:
@@ -25,11 +26,28 @@ node --input-type=module -e "import './art-index.js'; import { buildFloor, bakeF
 
 Replace the art pieces with your own, keeping the ids and params the code asks for or
 changing them there:
-- in `bake.js`: `dungeon.floor` `{ layout, moss, crack }`, `dungeon.wall` `{ face, trim }`
-  (`trim` is a string of `n`, `e`, `w`) and `dungeon.stairs`; `bake.js` also imports the
-  tile size `TILE` from `tiles.js`;
-- in `floorgen.js`: `dungeon.brazier` `{ lit }`, `dungeon.pillar` `{ broken }`,
-  `dungeon.urn` `{ broken }` and `dungeon.rubble` `{ count }`.
+- in `bake.js`:
+  - `dungeon.floor` `{ style, layout, moss, crack, tx, ty, region }`;
+  - `dungeon.wall` `{ style, face, trim, tx, ty, region }`, where `trim` is a string of `n`,
+    `e`, `w`;
+  - `dungeon.stairs` `{ sealed }`.
+
+  Each room's theme picks the floor style (`THEME_FLOOR` in floorgen.js), and walls beside a
+  cave go rough. `bake.js` also imports the tile size `TILE` from `tiles.js`.
+- in `floorgen.js`, by room theme:
+  - hall: `dungeon.brazier` `{ lit }`, `dungeon.pillar` `{ broken }`, `dungeon.urn`
+    `{ broken }`, `dungeon.rubble` `{ count }`;
+  - crypt: `dungeon.sarcophagus` `{ open }` (two tiles wide), `dungeon.statue` `{ broken }`,
+    `dungeon.candles` `{ count }`, `dungeon.bones`, `dungeon.cobweb` `{ corner }`,
+    `dungeon.bloodstain`;
+  - shrine: `dungeon.altar` `{ lit }`, `dungeon.runecircle` `{ tone }`;
+  - storage: `dungeon.barrel`, `dungeon.crate` and `dungeon.chest` `{ open }`;
+  - cave: `dungeon.puddle`;
+  - on walls: `dungeon.torch` `{ lit }` and `dungeon.banner` `{ tone, torn }`, hung on wall
+    faces (`wall: true`).
+
+  `bake.js` skips any id that isn't registered, so a missing piece leaves a gap rather than
+  failing the floor.
 
 ## Layout
 

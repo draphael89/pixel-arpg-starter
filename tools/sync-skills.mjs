@@ -38,6 +38,7 @@ const COPIES = [
   ['src/art/preview.js', `${ART}/preview.js`],
   ['tools/png.mjs', `${ART}/png.mjs`],
   ['src/art/pieces/hero/figure.js', `${ART}/example-figure.js`],
+  ['src/art/pieces/creature.js', `${ART}/creature.js`],
   ['src/art/pieces/dungeon/brazier.js', `${ART}/example-brazier.js`],
   ['src/engine/palette.js', `${LIGHT}/palette.js`],
   ['src/engine/renderer.js', `${LIGHT}/renderer.js`],
@@ -50,6 +51,7 @@ const COPIES = [
   ['src/engine/rng.js', `${HARN}/assets/rng.js`],
   ['tools/serve.mjs', `${HARN}/scripts/serve.mjs`],
   ['tools/capture.mjs', `${HARN}/scripts/capture.mjs`],
+  ['tools/png.mjs', `${HARN}/scripts/png.mjs`],
   // the floors kit runs on its own: generator, bake, and the art it bakes
   ['src/engine/rng.js', `${FLOOR}/rng.js`],
   ['src/engine/pixelbuf.js', `${FLOOR}/pixelbuf.js`],
@@ -58,6 +60,10 @@ const COPIES = [
   ['src/art/pieces/dungeon/tiles.js', `${FLOOR}/tiles.js`],
   ['src/art/pieces/dungeon/props.js', `${FLOOR}/props.js`],
   ['src/art/pieces/dungeon/brazier.js', `${FLOOR}/brazier.js`],
+  ['src/art/pieces/dungeon/furniture.js', `${FLOOR}/furniture.js`],
+  ['src/art/pieces/dungeon/wallmounts.js', `${FLOOR}/wallmounts.js`],
+  ['src/art/pieces/dungeon/decals.js', `${FLOOR}/decals.js`],
+  ['src/art/pieces/dungeon/traps.js', `${FLOOR}/traps.js`],
   ['src/world/floorgen.js', `${FLOOR}/floorgen.js`],
   ['src/world/bake.js', `${FLOOR}/bake.js`],
   ['src/world/bake.worker.js', `${FLOOR}/bake.worker.js`, { 'index.js': 'art-index.js' }],
@@ -74,7 +80,7 @@ const COPIES = [
 ];
 /** generated files with no single source */
 const GENERATED = {
-  [`${FLOOR}/art-index.js`]: "// Registers the art the floor bake uses. Replace with your own pieces.\nimport './tiles.js';\nimport './props.js';\nimport './brazier.js';\n\nexport { getArt, artIds, bakeArt, artLight } from './registry.js';\n",
+  [`${FLOOR}/art-index.js`]: "// Registers the art the floor bake uses. Replace with your own pieces.\nimport './tiles.js';\nimport './props.js';\nimport './brazier.js';\nimport './furniture.js';\nimport './wallmounts.js';\nimport './decals.js';\nimport './traps.js';\n\nexport { getArt, artIds, bakeArt, artLight } from './registry.js';\n",
 };
 
 const check = process.argv.includes('--check');

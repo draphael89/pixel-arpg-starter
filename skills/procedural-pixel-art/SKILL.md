@@ -23,6 +23,7 @@ https://github.com/draphael89/pixel-arpg-starter; copy it into the project.
 | `png.mjs` | A dependency-free PNG encoder and decoder, for writing previews |
 | `example-brazier.js` | A complete prop |
 | `example-figure.js` | A character drawn in all 8 facings from one definition |
+| `creature.js` | A 3D creature kit for characters with many poses. Parts are ellipsoids, sphere-chain limbs and 1 px segments, ray-cast into a z-buffer, so overlaps are right in every facing and a part in front darkens the edge behind it. The starter's skeleton, hexer, gnawer and brute use it. |
 
 All of these are DOM-free on purpose: the same painter runs in the page, in a bake worker and
 in Node tools.
