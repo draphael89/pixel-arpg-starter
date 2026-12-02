@@ -22,11 +22,34 @@ real browser.
    under any subpath.
 2. **Add an empty `.nojekyll` at the root.** Pages builds with Jekyll by default, which skips
    files and folders starting with `_` and can process others. The file turns that off.
-3. **Run the project's checks** (for example `node tools/check.mjs`) and scan for secrets
-   before anything goes public.
-4. **Put the play link in the README:** `https://<user>.github.io/<repo>/`.
+3. **Run the project's checks** (for example `node tools/check.mjs`) and scan what is about to
+   go public, in the files and in the history that will be pushed:
+   - secrets (`git grep`, and `git log --all -S "<key>"` for a key you know is in the
+     environment);
+   - other people's material: teardown notes, screenshots or assets of someone else's game;
+   - commit emails and absolute local paths.
+
+   Leave out what shouldn't ship, and tell the user what you left out and where it stays.
+4. **Boot the exact folder you will publish, locally, before creating anything.** Serve it
+   with the project's own static server (Node) in its own process and run `live-check.mjs`
+   against it.
+   - Don't use `python -m http.server`: it resets a game's parallel module requests, and the
+     page fails with `ERR_CONNECTION_RESET` for a reason that has nothing to do with the game.
+   - Don't start the server and run the check with `spawnSync` from one Node process: the
+     blocked event loop can't answer the requests, and the check hangs.
+5. **Put the play link in the README:** `https://<user>.github.io/<repo>/`.
 
 ## Repo and visibility: ask, don't assume
+
+- **Check that you can push before you plan.** `gh api repos/<owner>/<name> --jq .permissions`
+  on the current remote. A checkout of someone else's repo is often read-only, even when
+  its Pages site is the obvious place for the game.
+- **Offer the two shapes up front, and say which one you are setting up:**
+  - **The repo is the project's home** (recommended): the game sits at the repo root, tools
+    and docs beside it, and a push to `main` redeploys. Nothing is copied.
+  - **A game-only copy:** a second repo that receives only the shipped files. It keeps
+    private material out, but every deploy is a copy step, and the user can lose track of
+    which repo the work lives in. Tell them plainly where the source of truth is.
 
 - Pages on a **free** plan needs a **public** repo; private repos with Pages need a paid
   plan.
@@ -47,11 +70,18 @@ gh api -X POST repos/<owner>/<name>/pages -f "source[branch]=<default branch>" -
 Wait for the build: run this loop as a background command (so your session isn't blocked on its sleeps):
 
 ```bash
-for i in $(seq 1 60); do s=$(gh api repos/<owner>/<name>/pages/builds/latest --jq .status 2>/dev/null); \
-  echo "build: ${s:-pending}"; [ "$s" = built ] || [ "$s" = errored ] && break; sleep 6; done
+H=$(git rev-parse --short=7 HEAD)
+for i in $(seq 1 60); do s=$(gh api repos/<owner>/<name>/pages/builds/latest --jq '.status + " " + .commit[0:7]' 2>/dev/null); \
+  echo "build: ${s:-pending}"; [ "$s" = "built $H" ] || [ "$s" = "errored $H" ] && break; sleep 6; done
 ```
 
-A first build takes about 20–60 s. Every later push to `main` rebuilds it automatically.
+Match the commit as well as the status: on a redeploy the latest build already says `built`
+for the previous commit, and a loop that only reads the status stops before the new build
+starts.
+
+A first build takes about 20–60 s. Every later push to `main` rebuilds it automatically. To
+rebuild with nothing new to push ("please redeploy"):
+`gh api -X POST repos/<owner>/<name>/pages/builds`, then wait and check as above.
 
 ## Prove it works
 
