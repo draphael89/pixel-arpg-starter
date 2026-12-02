@@ -5,8 +5,14 @@
 //
 //   node tools/capture.mjs [--seed 7] [--views final,lit,albedo,normal,height,emissive,light]
 //                          [--script right:40,down:24] [--gallery] [--out out/captures]
+//                          [--eval "__game.spawn('skeleton', 40, 0)"] [--strip 12 --strip-step 1]
 //
-// --script holds each action for N ticks in turn (actions: up, down, left, right).
+// --script holds each action for N ticks in turn (any input action: up, down, left, right, attack, dodge, ...).
+// --eval runs page JavaScript after the script (spawn enemies, press keys) and before the captures.
+// --strip N also captures N final frames, --strip-step ticks apart, tiled left to right into
+//   game-seed<seed>-strip.png: the way to check hit flashes, hitstop and shake, which a still can't show.
+//   --strip-eval runs page JavaScript before each step (e.g. "__game.input.tap('attack')" to mash).
+// --name sets the file prefix (default game-seed<seed>).
 // --strict makes page errors (exceptions, console errors and warnings) fail the run with exit 1.
 // Set CHROME_HEADLESS to use a different headless browser binary.
 
@@ -16,6 +22,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
+import { decodePng, encodePng } from './png.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -24,7 +31,10 @@ const SEED = Number(arg('--seed', '7'));
 const VIEWS = arg('--views', 'final,lit,albedo,normal,height,emissive,light').split(',');
 const SCRIPT = arg('--script', 'right:40,down:24');
 const OUT = arg('--out', join(ROOT, 'out', 'captures'));
-const QUERY = arg('--query', '');   // extra URL options, e.g. "dither=nearest"
+const QUERY = arg('--query', '');
+const EVAL = arg('--eval', '');
+const STRIP = Number(arg('--strip', '0')), STRIP_STEP = Number(arg('--strip-step', '1')), STRIP_EVAL = arg('--strip-eval', '');
+const NAME = arg('--name', `game-seed${SEED}`);   // extra URL options, e.g. "dither=nearest"
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;
@@ -79,8 +89,11 @@ async function main() {
       while (Date.now() - t0 < ms) { if (await evaluate(expr).catch(() => false)) return; await sleep(100); }
       throw new Error(`timed out waiting for ${what}${errors.length ? `\npage errors:\n  ${errors.join('\n  ')}` : ''}`);
     };
-    const shot = async (file) => {
-      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+    // a full-page shot of a very tall page (the gallery, once it holds dozens of pieces) can
+    // stall the software renderer for minutes, so it is clipped to the first `maxH` pixels
+    const shot = async (file, maxH = 4000) => {
+      const h = Math.min(maxH, await evaluate('Math.ceil(document.documentElement.scrollHeight)').catch(() => 900));
+      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1440, height: Math.max(900, h), scale: 1 } });
       writeFileSync(file, Buffer.from(data, 'base64'));
     };
     const saveDataUrl = (url, file) => writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
@@ -95,11 +108,27 @@ async function main() {
       const [action, ticks] = part.split(':');
       await evaluate(`(__game.input.hold(${JSON.stringify(action)}), __game.step(${Number(ticks) || 1}), __game.input.release(${JSON.stringify(action)}), __game.step(1), true)`);
     }
+    if (EVAL) console.log('eval:', JSON.stringify(await evaluate(`(async () => { const r = await (${EVAL}); return r === undefined ? null : r; })()`)));
     const info = await evaluate('__game.info()');
-    for (const v of VIEWS) saveDataUrl(await evaluate(`__game.capture(${JSON.stringify(v)})`), join(OUT, `game-seed${SEED}-${v}.png`));
-    await shot(join(OUT, `game-seed${SEED}-page.png`));
+    for (const v of VIEWS) saveDataUrl(await evaluate(`__game.capture(${JSON.stringify(v)})`), join(OUT, `${NAME}-${v}.png`));
+    await shot(join(OUT, `${NAME}-page.png`));
     console.log(JSON.stringify(info));
     console.log(`game: ${VIEWS.length} view(s) + page screenshot`);
+    if (STRIP > 0) {
+      const frames = [];
+      for (let k = 0; k < STRIP; k++) {
+        if (k) await evaluate(`(${STRIP_EVAL ? `(${STRIP_EVAL}), ` : ''}__game.step(${STRIP_STEP}), true)`);
+        frames.push(decodePng(Buffer.from((await evaluate('__game.capture("final")')).split(',')[1], 'base64')));
+      }
+      const { w, h } = frames[0], cols = Math.min(STRIP, 4), rows = Math.ceil(STRIP / cols), gap = 4;
+      const W = cols * w + (cols - 1) * gap, H = rows * h + (rows - 1) * gap, rgba = new Uint8Array(W * H * 4);
+      frames.forEach((f, k) => {
+        const ox = (k % cols) * (w + gap), oy = ((k / cols) | 0) * (h + gap);
+        for (let y = 0; y < h; y++) rgba.set(f.rgba.subarray(y * w * 4, (y + 1) * w * 4), ((oy + y) * W + ox) * 4);
+      });
+      writeFileSync(join(OUT, `${NAME}-strip.png`), encodePng(W, H, rgba));
+      console.log(`strip: ${STRIP} frames, ${STRIP_STEP} tick(s) apart`);
+    }
 
     if (has('--gallery')) {
       await send('Page.navigate', { url: `${server.url}gallery.html` });

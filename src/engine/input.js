@@ -7,8 +7,12 @@ export const BINDINGS = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   interact: ['KeyE', 'Enter'],
+  attack: ['KeyJ', 'Space', 'KeyZ'],
+  heavy: ['KeyL', 'KeyC'],
+  dodge: ['KeyK', 'ShiftLeft', 'ShiftRight', 'KeyX'],
   view: ['KeyV'],
   newFloor: ['KeyN'],
+  mute: ['KeyM'],
 };
 // Pause is not an action: actions are sampled inside the tick, and a paused game runs no
 // ticks, so it could never be unpaused. src/game/game.js listens for KeyP directly.

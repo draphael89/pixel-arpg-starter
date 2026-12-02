@@ -29,21 +29,35 @@ precision highp float; precision highp int;
 uniform sampler2D u_color, u_data;
 uniform ivec2 u_origin, u_size, u_cam;
 uniform int u_th;
+uniform vec4 u_flash;      // rgb, amount: an unlit colour mixed over the sprite's inside after lighting (a hit flash, a tell's tint)
+uniform vec4 u_rim;        // rgb, amount: an unlit colour for the sprite's outline (a tell's red rim)
+uniform float u_dissolve;  // 0..1 of the sprite's pixels dropped, in a fixed per-pixel order
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_data;
+layout(location = 2) out vec4 o_over;   // unlit overlay: rgb, amount (the light pass mixes it in after lighting)
 void main() {
   ivec2 screen = ivec2(int(gl_FragCoord.x), u_th - 1 - int(gl_FragCoord.y));
   ivec2 local = screen + u_cam - u_origin;
   if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, u_size))) discard;
   vec4 c = texelFetch(u_color, local, 0);
   if (c.a < 0.5) discard;
+  if (u_dissolve > 0.0) {
+    // integer hash of the sprite-local pixel, so the crumble is the same every frame
+    uint h = uint(local.x) * 374761393u + uint(local.y) * 668265263u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    if (float(h & 1023u) / 1024.0 < u_dissolve) discard;
+  }
+  // outline pixels (near-black) take the rim colour; everything inside takes the flash. Both are
+  // unlit, so they land on exact palette colours whatever light falls on the sprite.
+  float rim = step(dot(c.rgb, vec3(0.299, 0.587, 0.114)), 0.075);
   o_color = c;
   o_data = texelFetch(u_data, local, 0);
+  o_over = rim > 0.5 ? vec4(u_rim.rgb, u_rim.a) : vec4(u_flash.rgb, u_flash.a);
 }`;
 
 const FS_LIGHT = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color, u_data;
+uniform sampler2D u_color, u_data, u_over;
 uniform int u_th, u_view, u_n;
 uniform vec3 u_ambient, u_void;
 uniform vec4 u_lpos[${MAX_LIGHTS}];   // screen x, y, height, radius
@@ -80,6 +94,8 @@ void main() {
     L += u_lcol[i] * att * att * ndl;
   }
   vec3 col = c.rgb * shoulder(L);
+  vec4 ov = texelFetch(u_over, q, 0);
+  col = mix(col, ov.rgb, ov.a);
   if (u_view == 1) col = c.rgb;
   else if (u_view == 2) col = vec3(N.xy * 0.5 + 0.5, N.z);
   else if (u_view == 3) col = vec3(h / 48.0);
@@ -110,6 +126,19 @@ void main() {
   o = vec4(texelFetch(u_pal, ivec2(idx, 0), 0).rgb, 1.0);
 }`;
 
+// unlit overlay (HUD, damage numbers): already palette colours, copied over the snapped frame
+const FS_UI = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D u_ui;
+uniform int u_th;
+out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec4 c = texelFetch(u_ui, ivec2(q.x, u_th - 1 - q.y), 0);
+  if (c.a < 0.5) discard;
+  o = vec4(c.rgb, 1.0);
+}`;
+
 const FS_PRESENT = `#version 300 es
 precision highp float; precision highp int;
 uniform sampler2D u_src;
@@ -126,6 +155,7 @@ void main() {
   o = vec4(texelFetch(u_src, s, 0).rgb * (1.0 - u_fade), 1.0);
 }`;
 
+const NO_FLASH = [0, 0, 0, 0];
 const hex3 = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
 
 /**
@@ -154,7 +184,7 @@ export function createRenderer(canvas, opts = {}) {
     const u = new Proxy({}, { get: (c, k) => (k in c ? c[k] : (c[k] = gl.getUniformLocation(p, /** @type {string} */ (k)))) });
     return { p, u };
   }
-  const P = { gbuffer: program(FS_GBUFFER, 'gbuffer'), light: program(FS_LIGHT, 'light'), snap: program(FS_SNAP, 'snap'), present: program(FS_PRESENT, 'present') };
+  const P = { gbuffer: program(FS_GBUFFER, 'gbuffer'), light: program(FS_LIGHT, 'light'), snap: program(FS_SNAP, 'snap'), present: program(FS_PRESENT, 'present'), ui: program(FS_UI, 'ui') };
 
   function tex2d(w, h, internal, format, type, data = null) {
     const t = gl.createTexture();
@@ -175,7 +205,8 @@ export function createRenderer(canvas, opts = {}) {
 
   const gAlbedo = tex2d(VIEW_W, VIEW_H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
   const gData = tex2d(VIEW_W, VIEW_H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
-  const fbG = target([gAlbedo, gData]);
+  const gOver = tex2d(VIEW_W, VIEW_H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+  const fbG = target([gAlbedo, gData, gOver]);
   // lit colour can exceed 1 (the shoulder reaches 1.6); without float targets store it halved
   const litTex = floatTargets ? tex2d(VIEW_W, VIEW_H, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT) : tex2d(VIEW_W, VIEW_H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
   const store = floatTargets ? 1 : 0.5;
@@ -207,7 +238,7 @@ export function createRenderer(canvas, opts = {}) {
     };
   }
 
-  let layer = null;
+  let layer = null, uiTex = null;
   const live = new Set();
   const voidColor = hex3(RAMPS.void[0]);
   /** light uniforms, reused every frame */
@@ -230,6 +261,22 @@ export function createRenderer(canvas, opts = {}) {
 
     /** the floor's baked layer (world origin at 0, 0) */
     setLayer(buf) { layer = upload(buf, layer); },
+    /** re-upload one rectangle of the layer after painting into it (blood, bones, opened stairs) */
+    patchLayer(buf, x, y, w, h) {
+      if (!layer) return;
+      x = Math.max(0, x | 0); y = Math.max(0, y | 0); w = Math.min(buf.w - x, w | 0); h = Math.min(buf.h - y, h | 0);
+      if (w <= 0 || h <= 0) return;
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, buf.w); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+      gl.bindTexture(gl.TEXTURE_2D, layer.color); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf.color);
+      gl.bindTexture(gl.TEXTURE_2D, layer.data); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf.data);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    },
+    /** the unlit overlay, a VIEW_W x VIEW_H PixelBuf (only its colour is used); null hides it */
+    setUI(buf) {
+      if (!buf) { if (uiTex) uiTex.hidden = true; return; }
+      if (!uiTex) uiTex = { tex: tex2d(buf.w, buf.h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, buf.color), hidden: false };
+      else { gl.bindTexture(gl.TEXTURE_2D, uiTex.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, buf.w, buf.h, gl.RGBA, gl.UNSIGNED_BYTE, buf.color); uiTex.hidden = false; }
+    },
 
     /** a sprite's texture pair; call update() when its pixels change */
     createSprite(buf) {
@@ -242,8 +289,11 @@ export function createRenderer(canvas, opts = {}) {
     /**
      * @param {{ cam: { x: number, y: number }, sprites: Array<{ sprite: any, x: number, y: number }>,
      *   lights: Array<{ x: number, y: number, z: number, radius: number, color: number, intensity: number }>,
-     *   ambient: [number, number, number], view?: string, fade?: number, dither?: number }} f
-     *   sprites in draw order (back to front); positions in world pixels (top-left)
+     *   ambient: [number, number, number], view?: string, fade?: number, dither?: number, ui?: boolean }} f
+     *   sprites in draw order (back to front); positions in world pixels (top-left); a sprite may
+     *   carry flash [r, g, b, amount] (an unlit colour mixed over its inside after lighting),
+     *   rim [r, g, b, amount] (the same for its outline) and dissolve 0..1. ui: draw the
+     *   overlay set by setUI().
      */
     render(f) {
       const cam = { x: Math.round(f.cam.x), y: Math.round(f.cam.y) };
@@ -256,25 +306,31 @@ export function createRenderer(canvas, opts = {}) {
       gl.viewport(0, 0, VIEW_W, VIEW_H);
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
       gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0.5, 0.5]);
+      gl.clearBufferfv(gl.COLOR, 2, [0, 0, 0, 0]);
       gl.useProgram(P.gbuffer.p);
       gl.uniform2i(P.gbuffer.u.u_cam, cam.x, cam.y);
       gl.uniform1i(P.gbuffer.u.u_th, VIEW_H);
-      const draw = (tex, x, y) => {
+      const draw = (tex, x, y, flash, dissolve, rim) => {
         const sx = x - cam.x, sy = y - cam.y;
         if (sx >= VIEW_W || sy >= VIEW_H || sx + tex.w <= 0 || sy + tex.h <= 0) return;
         bind(P.gbuffer, 0, 'u_color', tex.color); bind(P.gbuffer, 1, 'u_data', tex.data);
+        const fl = flash ?? NO_FLASH;
+        gl.uniform4f(P.gbuffer.u.u_flash, fl[0], fl[1], fl[2], fl[3]);
+        const rm = rim ?? NO_FLASH;
+        gl.uniform4f(P.gbuffer.u.u_rim, rm[0], rm[1], rm[2], rm[3]);
+        gl.uniform1f(P.gbuffer.u.u_dissolve, dissolve ?? 0);
         gl.uniform2i(P.gbuffer.u.u_origin, x, y); gl.uniform2i(P.gbuffer.u.u_size, tex.w, tex.h);
         setRect(P.gbuffer, Math.max(0, sx), Math.max(0, sy), Math.min(VIEW_W, sx + tex.w) - Math.max(0, sx), Math.min(VIEW_H, sy + tex.h) - Math.max(0, sy), VIEW_W, VIEW_H);
         gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
       };
       if (layer) draw(layer, 0, 0);
       stats.sprites = 0;
-      for (const s of f.sprites) { draw(s.sprite.tex, Math.round(s.x), Math.round(s.y)); stats.sprites++; }
+      for (const s of f.sprites) { draw(s.sprite.tex, Math.round(s.x), Math.round(s.y), s.flash, s.dissolve, s.rim); stats.sprites++; }
 
       // 2. light
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbLit);
       gl.useProgram(P.light.p);
-      bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData);
+      bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_over', gOver);
       pos.fill(0); col.fill(0);
       const lights = f.lights.slice(0, MAX_LIGHTS);
       lights.forEach((l, i) => {
@@ -309,6 +365,15 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(P.snap.u.u_dither, f.dither ?? 1);
       setRect(P.snap, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
+
+      // 3b. the unlit overlay, only on the final view so debug views show the world alone
+      if (f.ui && uiTex && !uiTex.hidden && view === 'final') {
+        gl.useProgram(P.ui.p);
+        bind(P.ui, 0, 'u_ui', uiTex.tex);
+        gl.uniform1i(P.ui.u.u_th, VIEW_H);
+        setRect(P.ui, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);
+        gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
+      }
 
       // 4. present: largest whole-number scale that fits, centred
       const dpr = (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1;

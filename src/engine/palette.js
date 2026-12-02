@@ -23,7 +23,11 @@ export const RAMPS = {
   ember:  [0x3a1210, 0x6b1f12, 0xa3341a, 0xd9601f, 0xf29b38, 0xffd36b, 0xfff1c2],
   bone:   [0xa89a80, 0xcfc3a5, 0xece4cf],
   arcane: [0x163c41, 0x1f5c5e, 0x2a7973, 0x39948a, 0x5db5a2, 0x7fd1b9],
-  blood:  [0x5a1424, 0x8c2a35],
+  blood:  [0x5a1424, 0x8c2a35, 0xc23b3b],
+  // Hostile magic and the hexer's robes: a saturated violet no lit stone, earth or moss
+  // colour lands near, so enemy spells read apart from fire (ember) and the hero (arcane).
+  // tools/check.mjs ('palette-leak') fails if lit dungeon materials start snapping to it.
+  hex:    [0x2b0f45, 0x4a1a6e, 0x7a2b9c, 0xb04fd0, 0xe08cf2, 0xfcd2ff],
 };
 
 /** Flat list of every palette colour (index order is stable: ramp order, then within ramp). */

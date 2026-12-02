@@ -28,6 +28,7 @@ try {
   const game = createGame({
     canvas: /** @type {HTMLCanvasElement} */ (document.getElementById('game')),
     seed, view: q.get('view') ?? undefined, paused: flag('paused'), worker: q.get('worker') !== '0', scale: num('scale'),
+    hud: q.get('hud') !== '0',   // ?hud=0 hides the overlay, for frame comparisons
     lightGain: num('lightgain'),   // dev option: multiplies every point light, for tuning
     lightRadius: num('lightradius'),   // dev option: multiplies the radius of level lights (not the lantern)
     lanternGain: num('lantern'),   // dev option: multiplies the player's lantern
