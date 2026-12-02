@@ -6,7 +6,11 @@ export const BINDINGS = {
   down: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
+  attack: ['KeyJ', 'KeyZ'],
+  dash: ['Space', 'ShiftLeft', 'ShiftRight'],
+  cast: ['KeyK', 'KeyX', 'KeyQ'],
   interact: ['KeyE', 'Enter'],
+  restart: ['KeyR'],
   view: ['KeyV'],
   newFloor: ['KeyN'],
 };
@@ -21,6 +25,7 @@ export function createInput(target = typeof window !== 'undefined' ? window : nu
   const keys = new Set(), latched = new Set(), scripted = new Map();
   const cur = new Set(), prev = new Set();
   const age = Object.fromEntries(actions.map((a) => [a, Infinity]));
+  const pointer = { x: 0, y: 0, active: false, buttons: new Set() };
 
   if (target) {
     target.addEventListener('keydown', (e) => {
@@ -32,12 +37,25 @@ export function createInput(target = typeof window !== 'undefined' ? window : nu
     });
     // macOS sends no keyup for keys released while Cmd is held, so drop them all when Cmd lifts
     target.addEventListener('keyup', (e) => { if (e.key === 'Meta') keys.clear(); else keys.delete(e.code); });
-    target.addEventListener('blur', () => keys.clear());
+    target.addEventListener('blur', () => { keys.clear(); pointer.buttons.clear(); });
+    target.addEventListener('mousemove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true; });
+    target.addEventListener('mousedown', (e) => {
+      if (e.target && /** @type {HTMLElement} */ (e.target).tagName === 'A') return;
+      pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true;
+      if (e.button === 0) { pointer.buttons.add('attack'); latched.add('attack'); }
+      else if (e.button === 2) { pointer.buttons.add('dash'); latched.add('dash'); }
+    });
+    target.addEventListener('mouseup', (e) => {
+      if (e.button === 0) pointer.buttons.delete('attack');
+      else if (e.button === 2) pointer.buttons.delete('dash');
+    });
+    target.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  const held = (a) => BINDINGS[a].some((c) => keys.has(c)) || (scripted.get(a) ?? 0) !== 0;
+  const held = (a) => BINDINGS[a].some((c) => keys.has(c)) || pointer.buttons.has(a) || (scripted.get(a) ?? 0) !== 0;
 
   const input = {
+    pointer,
     /** call once at the start of every tick */
     update() {
       prev.clear(); for (const a of cur) prev.add(a);
@@ -53,7 +71,7 @@ export function createInput(target = typeof window !== 'undefined' ? window : nu
     down: (a) => cur.has(a),
     pressed: (a) => cur.has(a) && !prev.has(a),
     /** pressed within the last `ticks` ticks and not consumed */
-    buffered: (a, ticks = 6) => age[a] <= ticks,
+    buffered: (a, ticks = 8) => age[a] <= ticks,
     consume: (a) => { age[a] = Infinity; },
     /** movement as a unit-or-zero vector */
     axis() {

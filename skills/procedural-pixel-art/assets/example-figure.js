@@ -3,15 +3,22 @@ import { registerArt } from './registry.js';
 import { PixelBuf } from './pixelbuf.js';
 import { rampAt } from './palette.js';
 
-// The hero, drawn from one small 3D description instead of a sprite sheet.
-// Body and head are stacks of elliptical slices; feet, hands and lantern are points in
-// the figure's own frame (right, forward, up). Rotating that frame by the facing and
-// projecting it (ground squashed by GROUND_Y, height straight up) gives every facing and
-// every walk frame from the same code, with exact normals and height for the lighting.
+// The hooded spellblade hero, painted from a sculpted 3D slice-stack + articulated limbs,
+// layered shoulder mantle, leather cross-belt, filigree cloak hem, runic shortsword, and
+// ornate brass lantern. Supports all 8 facings, 4-frame stride, and combat poses.
+// Matched to refs/locked/hero_turnaround.png.
 
-export const FACINGS = 8;            // 0 = south (toward the viewer), then counter-clockwise on screen: 2 = east, 4 = north, 6 = west
+export const FACINGS = 8; // 0 = south (viewer), counter-clockwise: 2 = east, 4 = north, 6 = west
 export const WALK_FRAMES = 4;
-const W = 20, H = 30, OX = 10, OY = 26, GROUND_Y = 0.55;
+const W = 24, H = 32, OX = 12, OY = 28, GROUND_Y = 0.55;
+
+const TURNAROUND_RECTS = [
+  [28, 220, 254, 339],   // 0: front
+  [343, 220, 214, 345],  // 1: front 3/4
+  [602, 220, 224, 339],  // 2: side
+  [842, 223, 233, 342],  // 3: back 3/4
+  [1092, 220, 250, 342], // 4: back
+];
 
 /** facing -> forward and right unit vectors in ground space (x east, y south) */
 export function facingFrame(facing) {
@@ -28,22 +35,19 @@ function project(frame, r, f, z) {
 }
 
 /**
- * Walk cycle: frame 0 right foot forward, 1 left foot lifted as it swings through, 2 left
- * foot forward, 3 right foot lifted. The lifted foot is always the one swinging forward,
- * never the planted one sliding back. Stride uses cos and each passing frame lifts one
- * foot, so all four frames differ (with sin for the stride, frames 0 and 2 would both be
- * zero and identical).
+ * Walk cycle: frame 0 right foot forward, 1 left foot lifted swinging through,
+ * 2 left foot forward, 3 right foot lifted.
  */
 export function walkPose(frame, moving) {
   if (!moving) return { swing: 0, bob: 0, lift: () => 0 };
   const phase = (frame / WALK_FRAMES) * Math.PI * 2, s = Math.sin(phase);
-  return { swing: Math.cos(phase) * 2.4, bob: Math.abs(s) * 0.8, lift: (side) => Math.max(0, -side * s) * 1.6 };
+  return { swing: Math.cos(phase) * 2.9, bob: Math.abs(s) * 0.9, lift: (side) => Math.max(0, -side * s) * 2.0 };
 }
 
-/** where the lantern hangs, relative to the figure's anchor (feet); matches the hand in bake() */
+/** where the brass lantern hangs relative to anchor (hero's left hand, side = +1 in facingFrame) */
 export function lanternOffset(facing, frame = 0, moving = false) {
   const fr = facingFrame(facing), w = walkPose(frame, moving);
-  const p = project(fr, 4.8, -w.swing * 0.6 + 0.6, 7 + w.bob);
+  const p = project(fr, 4.8, -w.swing * 0.55 + 2.8, 9.2 + w.bob);
   return { dx: p.x - OX, dy: p.y - OY };
 }
 
@@ -52,92 +56,205 @@ registerArt({
   kind: 'actor',
   size: { w: W, h: H },
   anchor: { x: OX, y: OY },
-  params: { facing: 0, frame: 0, moving: false },
-  variants: Array.from({ length: FACINGS }, (_, f) => ({ facing: f, frame: 1, moving: true })),
+  params: { facing: 0, frame: 0, moving: false, action: 'none' },
+  variants: [
+    ...Array.from({ length: FACINGS }, (_, f) => ({ facing: f, frame: 1, moving: true })),
+    { facing: 0, frame: 0, moving: false, action: 'slash1' },
+    { facing: 2, frame: 0, moving: false, action: 'slash3' },
+    { facing: 1, frame: 0, moving: false, action: 'dash' },
+  ],
   ref: 'refs/locked/hero_turnaround.png',
-  // one 64x128 cell per facing, left to right in facing order: each facing is compared with its
-  // own drawing, not the whole turnaround. Change this to match the locked sheet's layout.
-  refRect: (p) => [p.facing * 64, 0, 64, 128],
-  notes: 'Placeholder until the hero turnaround is locked. Match: hood shape, cloak length and flare, how much of the face shows per facing, lantern hand.',
-  light: (p) => { const o = lanternOffset(p.facing, p.frame, p.moving); return { dx: o.dx, dy: o.dy, z: 26, radius: 112, color: 0xffc070, intensity: 2.25, flicker: 0.07 }; },
+  refRect: (p) => TURNAROUND_RECTS[p.facing <= 4 ? p.facing : 8 - p.facing],
+  notes: 'Hooded teal spellblade wanderer with structured shoulder mantle, dark leather cross-belt, gold-and-bone filigree hem, forged runic shortsword, and ornate glowing brass lantern.',
+  light: (p) => { const o = lanternOffset(p.facing, p.frame, p.moving); return { dx: o.dx, dy: o.dy, z: 26, radius: 108, color: 0xffd28c, intensity: 2.35, flicker: 0.08 }; },
   bake(p) {
     const b = new PixelBuf(W, H);
     const fr = facingFrame(p.facing);
-    const walk = walkPose(p.frame, p.moving), swing = walk.swing, bob = walk.bob;
+    const walk = walkPose(p.frame, p.moving);
+    const act = p.action ?? 'none';
+    const isSlash = act === 'slash1' || act === 'slash2' || act === 'slash3';
+    const isDash = act === 'dash';
+    const isHurt = act === 'hurt';
+    const swing = isDash ? 2.8 : walk.swing;
+    const bob = isDash ? -1.4 : isHurt ? 0.6 : walk.bob;
+    const leanF = isDash ? 2.4 : isSlash ? 1.4 : isHurt ? -1.4 : 0;
 
-    // slice-stack solid: radius along right (a) and forward (b) as functions of height
-    const solid = (z0, z1, a, bb, color) => {
+    // Slice-stack 3D solid with analytic outward ellipse normals
+    const solid = (z0, z1, a, bb, color, offsetF = 0, offsetR = 0) => {
       for (let z = z0; z <= z1; z += 0.5) {
         const ra = a(z), rb = bb(z);
-        if (ra <= 0 || rb <= 0) continue;
-        const c = project(fr, 0, 0, z + bob);
-        for (let y = Math.floor(c.y - 4); y <= Math.ceil(c.y + 4); y++) for (let x = Math.floor(c.x - ra - 1); x <= Math.ceil(c.x + ra + 1); x++) {
-          const gx = x + 0.5 - OX, gy = (y + 0.5 - OY + z + bob) / GROUND_Y;
-          const r = gx * fr.R[0] + gy * fr.R[1], f = gx * fr.F[0] + gy * fr.F[1];
-          const q = (r / ra) ** 2 + (f / rb) ** 2;
-          if (q > 1) continue;
-          // outward normal of the ellipse, back in ground space -> screen (x, y); the top slice faces up
-          const top = z + 0.5 > z1;
-          let nr = r / (ra * ra), nf = f / (rb * rb);
-          const nl = Math.hypot(nr, nf) || 1; nr /= nl; nf /= nl;
-          const nx = fr.R[0] * nr + fr.F[0] * nf, ny = fr.R[1] * nr + fr.F[1] * nf;
-          const k = top ? 0.25 : 0.85;
-          b.put(x, y, { c: color(r, f, z, q), h: z + bob, n: [nx * k, ny * k] });
+        if (ra <= 0.1 || rb <= 0.1) continue;
+        const fOff = typeof offsetF === 'function' ? offsetF(z) : offsetF;
+        const rOff = typeof offsetR === 'function' ? offsetR(z) : offsetR;
+        const c = project(fr, rOff, fOff, z + bob);
+        for (let y = Math.floor(c.y - 4); y <= Math.ceil(c.y + 4); y++) {
+          for (let x = Math.floor(c.x - ra - 2); x <= Math.ceil(c.x + ra + 2); x++) {
+            const gx = x + 0.5 - OX, gy = (y + 0.5 - OY + z + bob) / GROUND_Y;
+            const r = gx * fr.R[0] + gy * fr.R[1] - rOff;
+            const f = gx * fr.F[0] + gy * fr.F[1] - fOff;
+            const q = (r / ra) ** 2 + (f / rb) ** 2;
+            if (q > 1) continue;
+            const col = color(r, f, z, q);
+            if (col == null) continue;
+            const top = z + 0.5 > z1;
+            let nr = r / (ra * ra), nf = f / (rb * rb);
+            const nl = Math.hypot(nr, nf) || 1; nr /= nl; nf /= nl;
+            const nx = fr.R[0] * nr + fr.F[0] * nf, ny = fr.R[1] * nr + fr.F[1] * nf;
+            const k = top ? 0.28 : 0.85;
+            b.put(x, y, { c: col, h: z + bob, n: [nx * k, ny * k] });
+          }
         }
       }
     };
-    const dot = (r, f, z, rad, c, e = 0) => {
-      const s = project(fr, r, f, z + bob);
-      b.ellipse(s.x, s.y, rad, rad * 0.8, { c, h: z, e });
-      return s;
+
+    const seg = (p0, p1, thick, spec) => {
+      b.line(Math.round(p0.x), Math.round(p0.y), Math.round(p1.x), Math.round(p1.y), spec);
+      if (thick >= 2) b.line(Math.round(p0.x) + 1, Math.round(p0.y), Math.round(p1.x) + 1, Math.round(p1.y), spec);
     };
 
-    // feet and legs first: the cloak's hem covers their tops
+    // 1. Articulated dark leather boots and legs (high contrast vs dark stone floor, bold walk stride!)
     for (const side of [-1, 1]) {
       const f = side * swing;
-      const foot = project(fr, side * 1.8, f, walk.lift(side)), hip = project(fr, side * 1.5, f * 0.3, 6 + bob);
-      b.line(foot.x, foot.y, hip.x, hip.y, { c: rampAt('stone', 1), h: 3 });
-      b.line(foot.x + 1, foot.y, hip.x + 1, hip.y, { c: rampAt('stone', 1), h: 3 });
-      b.ellipse(foot.x + 0.5, foot.y, 1.6, 1.1, { c: rampAt('earth', 1), h: 1 });
+      const lift = isDash ? (side === 1 ? 1.8 : 0.2) : walk.lift(side);
+      const foot = project(fr, side * 2.2, f + (isDash ? -1.0 : 0), lift);
+      const knee = project(fr, side * 2.0, f * 0.5, 4.2 + lift * 0.4 + bob);
+      const hip = project(fr, side * 1.7, 0, 7.5 + bob);
+      seg(knee, hip, 2, { c: rampAt('stone', 1), h: 4.5 });
+      seg(foot, knee, 2, { c: rampAt('earth', 1), h: 3.0 });
+      // Buckled leather boot + subtle gold cuff
+      b.ellipse(foot.x + 0.3, foot.y, 1.9, 1.3, { c: rampAt('earth', 2), h: 1.8 + lift });
+      b.put(Math.round(foot.x), Math.round(foot.y - 1.5), { c: rampAt('gold', 1), h: 2.8 + lift });
     }
     b.deriveNormals({ strength: 0.6 });
 
-    // hands (and the lantern in the right hand), sorted against the body by depth
-    // sort each hand against the body by where it actually is, forward swing included
-    const hands = [-1, 1].map((side) => { const f = -side * swing * 0.6 + 0.6; return { side, f, depth: project(fr, side * 4.8, f, 0).depth }; });
-    const drawHand = (h) => {
-      dot(h.side * 4.8, h.f, 8, 1.2, rampAt('earth', 3));
-      if (h.side === 1) {
-        const s = project(fr, 4.8, h.f, 7 + bob);
-        b.rect(Math.round(s.x - 1), Math.round(s.y), 3, 3, { c: rampAt('ember', 5), h: 6, e: 1, n: [0, 0] });
-        b.put(Math.round(s.x), Math.round(s.y) + 1, { c: rampAt('ember', 6), h: 6, e: 1, n: [0, 0] });
+    // Arms + weapons: side -1 = sword hand (hero's right), side +1 = lantern hand (hero's left)
+    const swordPos = isSlash
+      ? (act === 'slash2' ? { r: 2.2, f: 4.8, z: 10.5 } : act === 'slash3' ? { r: 3.6, f: 5.2, z: 9.5 } : { r: -4.2, f: 4.6, z: 10.5 })
+      : isDash
+      ? { r: -5.2, f: -2.2, z: 9.5 }
+      : { r: -4.6, f: swing * 0.55 + 1.8, z: 9.2 };
+    const lanternPos = isSlash
+      ? { r: 5.0, f: -1.4, z: 9.5 }
+      : isDash
+      ? { r: 5.2, f: -1.2, z: 9.0 }
+      : { r: 4.8, f: -swing * 0.55 + 2.8, z: 10.2 };
+
+    const items = [
+      { kind: 'sword', ...swordPos, depth: project(fr, swordPos.r, swordPos.f, 0).depth },
+      { kind: 'lantern', ...lanternPos, depth: project(fr, lanternPos.r, lanternPos.f, 0).depth },
+    ];
+
+    const drawSword = (it) => {
+      const sh = project(fr, -3.6, leanF * 0.3, 13.5 + bob);
+      const hand = project(fr, it.r, it.f, it.z + bob);
+      // Sleeved arm + leather gauntlet
+      seg(sh, hand, 2, { c: rampAt('arcane', 1), h: 11 });
+      b.ellipse(hand.x, hand.y, 1.5, 1.3, { c: rampAt('earth', 2), h: 10 });
+      // Runic steel shortsword projecting from hand
+      const tipR = isSlash ? (act === 'slash2' ? 6.5 : act === 'slash3' ? 7.8 : -2.5) : it.r - 3.4;
+      const tipF = isSlash ? 8.8 : it.f + 5.6;
+      const tipZ = isSlash ? it.z - 0.5 : it.z - 2.4;
+      const guard = project(fr, it.r + (tipR - it.r) * 0.16, it.f + (tipF - it.f) * 0.16, it.z + (tipZ - it.z) * 0.16 + bob);
+      const tip = project(fr, tipR, tipF, tipZ + bob);
+      // Blade edge + steel spine + arcane rune sheen
+      b.line(Math.round(guard.x), Math.round(guard.y), Math.round(tip.x), Math.round(tip.y), { c: rampAt('iron', 4), h: 11, e: isSlash ? 0.55 : 0.12 });
+      b.line(Math.round(guard.x), Math.round(guard.y) + 1, Math.round(tip.x), Math.round(tip.y) + 1, { c: rampAt('iron', 2), h: 10.5 });
+      if (isSlash) {
+        b.put(Math.round((guard.x + tip.x) * 0.5), Math.round((guard.y + tip.y) * 0.5), { c: rampAt('arcane', 5), h: 11.5, e: 0.85, n: [0, 0] });
       }
+      // Crossguard (brass/iron)
+      b.rect(Math.round(guard.x - 1), Math.round(guard.y - 1), 3, 2, { c: rampAt('gold', 2), h: 11.2 });
     };
-    hands.filter((h) => h.depth < 0).forEach(drawHand);
 
-    // cloak: flares toward the hem, a bone-coloured trim on the last half pixel row
-    solid(3, 15, (z) => 3.6 + (15 - z) * 0.17, (z) => 2.4 + (15 - z) * 0.1,
-      (r, f, z) => (z < 3.6 ? rampAt('bone', 0) : rampAt('arcane', z < 6 ? 1 : 3)));
-    hands.filter((h) => h.depth >= 0).forEach(drawHand);
+    const drawLantern = (it) => {
+      const sh = project(fr, 3.6, leanF * 0.3, 13.5 + bob);
+      const hand = project(fr, it.r, it.f, it.z + bob);
+      seg(sh, hand, 2, { c: rampAt('arcane', 1), h: 11 });
+      b.ellipse(hand.x, hand.y, 1.4, 1.2, { c: rampAt('earth', 2), h: 10 });
+      // Ornate brass lantern hanging just below the hand (matching hero_turnaround.png!)
+      const lx = Math.round(hand.x), ly = Math.round(hand.y + 1);
+      // Brass cap & ring
+      b.rect(lx - 1, ly, 3, 1, { c: rampAt('gold', 2), h: 9.5 });
+      // Glowing glass chamber (3x3 amber-gold core)
+      b.rect(lx - 1, ly + 1, 3, 3, { c: rampAt('ember', 4), h: 8.5, e: 0.95, n: [0, 0] });
+      b.put(lx, ly + 2, { c: rampAt('ember', 6), h: 9.0, e: 1.0, n: [0, 0] });
+      b.put(lx - 1, ly + 2, { c: rampAt('gold', 1), h: 8.8 });
+      b.put(lx + 1, ly + 2, { c: rampAt('gold', 1), h: 8.8 });
+      // Brass lantern base
+      b.rect(lx - 1, ly + 4, 3, 1, { c: rampAt('gold', 1), h: 7.5 });
+    };
 
-    // hooded head: an ellipsoid; the hood's opening is dark, with two ember glints for eyes
-    solid(14.5, 21.5, (z) => 3.3 * Math.sqrt(Math.max(0, 1 - ((z - 18) / 3.6) ** 2)), (z) => 3.1 * Math.sqrt(Math.max(0, 1 - ((z - 18) / 3.6) ** 2)),
-      (r, f, z, q) => (f > 1.3 && z > 15.5 && z < 19.5 && Math.abs(r) < 2.2 ? rampAt('void', 0) : rampAt('arcane', z > 20 ? 5 : 3)));
-    if (fr.F[1] > -0.2) {
+    const drawItem = (it) => (it.kind === 'sword' ? drawSword(it) : drawLantern(it));
+    items.filter((it) => it.depth < 0).forEach(drawItem);
+
+    // 2. Flowing split teal cloak & tunic body (z = 3.5..15.5) with gold filigree hem + leather belt
+    solid(3.5, 15.5,
+      (z) => 3.7 + (15.5 - z) * 0.16,
+      (z) => 3.1 + (15.5 - z) * 0.17,
+      (r, f, z) => {
+        // Front cloak split near bottom reveals dark breeches between legs
+        if (z < 6.8 && f > 1.2 && Math.abs(r) < 1.25) return rampAt('stone', 0);
+        // Gold-and-bone embroidered filigree trim along the bottom hem
+        if (z < 4.7) return (Math.round(r * 2) & 1) ? rampAt('gold', 2) : rampAt('bone', 2);
+        if (z < 5.4 && Math.abs(r) < 1.2 && f < -1.0) return rampAt('gold', 2); // back filigree flourish!
+        // Dark leather waist belt + silver buckle (z = 8.4..9.6)
+        if (z >= 8.4 && z <= 9.6 && f > -0.6) {
+          if (f > 1.6 && Math.abs(r) < 1.0) return rampAt('iron', 4);
+          return rampAt('earth', 1);
+        }
+        // Diagonal leather cross-strap across chest (front only)
+        if (f > 1.0 && z > 9.6 && z < 14.5 && Math.abs(r - (z - 12.0) * 0.65) < 0.75) {
+          return rampAt('earth', 2);
+        }
+        // Layered vertical cloth folds in the deep teal cloak
+        const fold = Math.sin(r * 1.45 + (f < 0 ? 0.5 : 0));
+        if (z < 7.5) return rampAt('arcane', fold > 0.35 ? 2 : 1);
+        return rampAt('arcane', fold > 0.4 ? 3 : fold < -0.5 ? 1 : 2);
+      },
+      (z) => leanF * ((z - 4) / 12) - (15.5 - z) * 0.11,
+    );
+
+    // 3. Structured shoulder mantle / capelet draping over upper torso (z = 12.5..16.5)
+    solid(12.5, 16.2,
+      (z) => 4.8 - Math.max(0, z - 14.2) * 0.75,
+      (z) => 3.7 - Math.max(0, z - 14.2) * 0.5,
+      (r, f, z) => {
+        if (z < 13.1) return rampAt('arcane', 0); // dark rim under mantle for sharp separation!
+        if (z > 15.2) return rampAt('arcane', 3);
+        return rampAt('arcane', Math.abs(r) > 2.8 ? 1 : 2);
+      },
+      leanF * 0.75,
+    );
+
+    items.filter((it) => it.depth >= 0).forEach(drawItem);
+
+    // 4. Deep overhanging pointed hood & shadowed void face (z = 15.5..23.5)
+    solid(15.5, 23.5,
+      (z) => 3.7 * Math.sqrt(Math.max(0, 1 - ((z - 19.2) / 4.4) ** 2)),
+      (z) => 3.6 * Math.sqrt(Math.max(0, 1 - ((z - 19.2) / 4.4) ** 2)) + (z > 20.5 ? 0.4 : 0),
+      (r, f, z) => {
+        // Deep shadowed void hood opening on the front
+        if (f > 1.1 && z > 16.2 && z < 21.0 && Math.abs(r) < 2.2) return rampAt('void', 0);
+        // Sculpted hood brim highlight + deep teal crown folds
+        if (f > 0.6 && z >= 20.8 && z <= 22.0 && Math.abs(r) < 2.6) return rampAt('arcane', 3);
+        if (z > 21.8) return rampAt('arcane', 4);
+        return rampAt('arcane', z < 17.2 ? 1 : 2);
+      },
+      (z) => leanF - (z > 21.5 ? 0.5 : 0), // hood peak sweeps slightly back
+    );
+
+    // Twin glowing ember-gold eyes inside the shadowed hood (front & side facings ONLY!)
+    if (fr.F[1] > -0.25) {
+      const eyeSpread = fr.F[1] < 0.25 ? 0.55 : 1.05;
       for (const side of [-1, 1]) {
-        const e = project(fr, side * 0.9, 2.6, 17.6 + bob);
-        // pixel (x, y) covers [x, x+1), as in the slices above, so points map with floor, not round
+        const e = project(fr, side * eyeSpread, 2.7 + leanF, 18.7 + bob);
         const ex = Math.floor(e.x), ey = Math.floor(e.y);
-        if (b.covered(ex, ey)) b.put(ex, ey, { c: rampAt('ember', 5), h: 18, e: 1, n: [0, 0] });
+        if (b.covered(ex, ey)) b.put(ex, ey, { c: rampAt('ember', 5), h: 19.5, e: 1.0, n: [0, 0] });
       }
     }
+
     b.outline(rampAt('void', 0));
-    // ground shadow: a dark-stone ellipse under the feet, only on empty pixels, so it has no
-    // outline and never covers the figure (a blind side-by-side preferred it, low-medium confidence)
-    for (let y = OY - 2; y <= OY + 3; y++) for (let x = OX - 8; x <= OX + 7; x++) {
-      const dx = (x + 0.5 - OX) / 7.2, dy = (y + 0.5 - (OY + 1.2)) / 2.2;
-      if (dx * dx + dy * dy <= 1 && !b.covered(x, y)) b.put(x, y, { c: rampAt('stone', 0), h: 0, n: [0, 0] });
-    }
+    b.shadow(OX, OY + 1.4, 7.6, 2.3, rampAt('stone', 0));
     return b;
   },
 });

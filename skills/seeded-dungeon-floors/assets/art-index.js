@@ -2,5 +2,6 @@
 import './tiles.js';
 import './props.js';
 import './brazier.js';
+import './decor.js';
 
 export { getArt, artIds, bakeArt, artLight } from './registry.js';

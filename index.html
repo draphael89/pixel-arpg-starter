@@ -3,21 +3,87 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pixel-arpg-starter</title>
+<title>Crypt of the Lantern · Pixel ARPG</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #060509; color: #cfc3a5; font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
-  canvas#game { display: block; width: 100vw; height: 100vh; outline: none; }
-  #hud, #help { position: fixed; left: 10px; padding: 4px 8px; background: rgba(11, 10, 16, 0.72); pointer-events: none; }
-  #hud { top: 8px; }
-  #help { bottom: 8px; color: #8e95a0; }
-  #help a { color: #7fd1b9; pointer-events: auto; }
-  .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #0b0a10; color: #f29b38; white-space: pre-wrap; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #060509; color: #efe7d4; font: 12px/1.35 ui-monospace, Menlo, monospace; overflow: hidden; user-select: none; }
+  canvas#game { display: block; width: 100vw; height: 100vh; outline: none; cursor: crosshair; }
+
+  #hud-top {
+    position: fixed; top: 10px; left: 12px; display: flex; flex-direction: column; gap: 6px;
+    padding: 8px 10px; background: rgba(10, 9, 16, 0.78); border: 1px solid #33364f;
+    box-shadow: 0 2px 0 #0a0910; pointer-events: none;
+  }
+  .hud-row { display: flex; align-items: center; gap: 10px; }
+  #hud-hearts { display: flex; gap: 4px; align-items: center; }
+  .heart { width: 11px; height: 10px; display: inline-block; background: #242638; border: 1px solid #0a0910; position: relative; }
+  .heart.full { background: linear-gradient(180deg, #ff7575 0%, #db3d4b 45%, #a62637 100%); box-shadow: inset 1px 1px 0 #fff4c7; }
+  .heart.half { background: linear-gradient(90deg, #db3d4b 50%, #242638 50%); }
+  #hud-arcane { display: flex; gap: 4px; align-items: center; margin-left: 4px; }
+  .orb { width: 8px; height: 8px; border-radius: 50%; background: #181825; border: 1px solid #33364f; }
+  .orb.lit { background: #5ec7b7; border-color: #a2f2e1; box-shadow: 0 0 6px #329c94; }
+  #hud-stamina { width: 92px; height: 6px; background: #181825; border: 1px solid #33364f; }
+  #hud-stamina-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #a3762a, #ffe27a); transition: width 40ms linear; }
+  #hud-stats { font-size: 11px; color: #8390ab; letter-spacing: 0.4px; }
+  #hud-stats b { color: #efe7d4; font-weight: 600; }
+  #hud-stats .gold { color: #ffe27a; }
+  #hud-stats .combo { color: #f59e38; font-weight: 700; }
+  #hud-stats .buff { color: #a2f2e1; font-weight: 700; }
+
+  #minimap-wrap {
+    position: fixed; top: 10px; right: 12px; padding: 6px; background: rgba(10, 9, 16, 0.78);
+    border: 1px solid #33364f; pointer-events: none;
+  }
+  canvas#minimap { display: block; width: 156px; height: 116px; image-rendering: pixelated; }
+
+  #hud-toast {
+    position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+    padding: 5px 14px; background: rgba(10, 9, 16, 0.84); border: 1px solid #a3762a;
+    color: #ffe27a; font-size: 12px; letter-spacing: 1.4px; font-weight: 600;
+    pointer-events: none; opacity: 0; transition: opacity 220ms ease;
+  }
+  #hud-prompt {
+    position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%);
+    padding: 5px 12px; background: rgba(10, 9, 16, 0.86); border: 1px solid #5ec7b7;
+    color: #a2f2e1; font-size: 12px; pointer-events: none; opacity: 0; transition: opacity 140ms ease;
+  }
+  #hud-death {
+    position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(10, 9, 16, 0.65); pointer-events: none;
+  }
+  #hud-death h2 { margin: 0; font-size: 28px; letter-spacing: 5px; color: #db3d4b; text-shadow: 0 2px 0 #0a0910; }
+  #hud-death p { margin: 0; color: #cfc3aa; letter-spacing: 1px; }
+
+  #help {
+    position: fixed; left: 12px; bottom: 10px; padding: 4px 9px;
+    background: rgba(10, 9, 16, 0.76); border: 1px solid #242638; color: #8390ab; font-size: 11px; pointer-events: none;
+  }
+  #help b { color: #cfc3aa; font-weight: 600; }
+  #help a { color: #5ec7b7; pointer-events: auto; text-decoration: none; }
+  #help a:hover { text-decoration: underline; }
+  .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #0a0910; color: #f59e38; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
-<div id="hud">loading…</div>
-<div id="help">WASD / arrows move · V cycle debug view · N new floor · P pause · find the glowing stairs · <a href="gallery.html">art gallery</a></div>
+<div id="hud-top">
+  <div class="hud-row">
+    <div id="hud-hearts"></div>
+    <div id="hud-stamina"><div id="hud-stamina-fill"></div></div>
+    <div id="hud-arcane" title="Arcane Charges"></div>
+  </div>
+  <div id="hud-stats">loading…</div>
+</div>
+<div id="minimap-wrap"><canvas id="minimap"></canvas></div>
+<div id="hud-toast"></div>
+<div id="hud-prompt"></div>
+<div id="hud-death">
+  <h2>FALLEN</h2>
+  <p>Press [R] to descend anew</p>
+</div>
+<div id="help">
+  <b>WASD</b> move · <b>Click / J</b> 3-hit combo · <b>Space / R-Click</b> dash · <b>K / Q</b> arcane lance · <b>E</b> interact · <b>V</b> debug · <b>N</b> new floor · <b>P</b> pause · <a href="gallery.html">art gallery</a>
+</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
