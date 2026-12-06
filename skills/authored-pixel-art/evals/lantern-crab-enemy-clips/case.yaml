@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: lantern-crab-enemy-clips
+expected_outcome: |
+  A code-painted hermit crab that wears a ship's lantern as its shell, sized to face a 36 px hero and
+  readable at 1x as a crab with a lantern. The attack has a held warning pose before the strike, the
+  hurt snaps away from the hit on its first cel, and the death moves and ends on a long hold. Holds
+  are uneven. The figure uses a small fixed palette with flat tones, has no continuous dark outline
+  and no image file as its source. Frames, holds, a rebuild command, a pass log and a sheet are handed
+  back.
