@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: diver-hero-five-facings
+expected_outcome: |
+  A code-painted deep-sea diver about 36 px tall that reads at 1x as a diver in a brass helmet holding
+  a hooked pole. Five facings (S, SE, E, NE, N) are each drawn for that view, not shifted copies of
+  one another. The six-cel idle moves parts on different cels with the feet planted. The figure uses a
+  small fixed palette with two or three flat tones per material, has no continuous dark outline and no
+  image file as its source. Frames, holds, a rebuild command, a pass log and a sheet are handed back.
