@@ -127,6 +127,12 @@ Plan the sheets like this:
   the composition target for the whole frame, so rooms need one.
 - **Optional image-to-video clips** for walk cycles and flames. These are for timing only;
   never trace them.
+  - To hold the camera still, give the model the same image as start and end frame. A
+    start frame alone usually gets a camera that follows the character.
+  - To read poses out of a clip, generate a second clip of the same action with a
+    colour-coded mannequin (near limbs one colour, far limbs another, on the flat grey
+    background). Colour-keying then tells near from far limbs, which is where pose
+    extraction from a costumed side view fails.
 
 ## 2. Pick and lock
 
@@ -141,6 +147,12 @@ Plan the sheets like this:
   interlaced files). On macOS, convert with `sips -s format png in.webp --out refs/locked/x.png`.
 - Never edit a locked file. A revision gets a new name, and the pieces that use it are
   updated to point at it.
+- **Record each locked sheet's known deviations beside it** (one index file: sheet, what it
+  targets, what it gets wrong). Models repeat the same faults whatever the prompt says:
+  characters two or three times too large in a scene, floors drawn with a top face in a
+  side view, outlines on environment art. A painter who isn't told copies them.
+- **Judge a mood shot for composition and light only, never for character scale.** The
+  code sets sizes.
 
 ## Set the palette once the sheets lock
 

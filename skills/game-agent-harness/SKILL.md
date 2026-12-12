@@ -62,6 +62,16 @@ If the control passes, the check measures the stand-in, not the claim.
 - **Both fail:** the check is too strict, or the feature really is broken. Look at the
   capture before you loosen anything.
 
+**When the rules change on purpose, the old rules become the control.** A feel or balance
+change breaks the checks that encode the old behaviour. Don't loosen them. Keep the old rule
+set selectable (one frozen tuning object), run the old checks on it, and write the new gate
+so that the old rule set must fail it.
+
+**Assert a property in a world built for it, not as a side effect of a bot fight.** A long
+scripted fight proves whatever happens to occur in it. One fight "proved" a boss summons its
+adds, until a faster player combo staggered the boss out of every summon and the count fell
+to zero with the summon code untouched.
+
 **Worked case: `tools/check.mjs`, `walk-motion`.**
 - **The old check.** The starter's `walk-frames` check hashes each walk frame's colour and
   requires 4 distinct hashes per facing. A frozen walk, one pose with a single pixel changed
@@ -140,7 +150,10 @@ Expose one object, for example `window.__game`, with a small, stable contract:
 ```js
 {
   ready, state,                   // true once the first level is up; 'loading' | 'play' | …
-  info(),                         // a plain object: tick, seed, level, player x/y/facing, render stats
+  info(),                         // a plain object: tick, seed, level, player x/y/facing, render stats.
+                                  // Keep render counters (draw calls, rebuild counts) under one key such as
+                                  // info().render: they grow with every capture, so a tool that compares
+                                  // info() across runs must drop that key or it reports false mismatches
   step(n), pause(on),             // pause and advance exactly n ticks
   capture(view = 'final'),        // PNG data URL of the internal-resolution frame, any debug view:
                                   // put renderer.readFrame() into an ImageData on a 2D canvas, then toDataURL()
@@ -225,3 +238,8 @@ one was caught. These run in seconds because the art and level code is DOM-free.
   `window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' }))`, then the matching
   `keyup`, or the action stays held. Test the real input path at least once, not only the
   script API.
+- **Test mouse buttons with real mouse events** (CDP `Input.dispatchMouseEvent`, pressed then
+  released), not only the script API. A mouse's side buttons (3 and 4) navigate browser
+  history on release: a game that binds them must call `preventDefault()` on `mouseup` as
+  well as `mousedown`, or the click leaves the page. Suppress `contextmenu` when the right
+  button is bound. An unbound button (the middle one) is the control: it must change nothing.
